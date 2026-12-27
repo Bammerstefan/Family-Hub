@@ -100,13 +100,38 @@ def _owner(connection):
     return connection.user is not None and connection.user.is_admin
 
 
+def _parent_member(hub, connection):
+    """An explicitly granted, still-linked adult account; never tablet or child."""
+    user = connection.user
+    if not hub or not user or not user.is_active or user.is_admin or user.system_generated:
+        return None
+    state = hub["state"]
+    if user.id == state.get("tablet_user_id"):
+        return None
+    mid = state.get("parent_access", {}).get(user.id)
+    if not mid or state.get("child_users", {}).get(user.id) != mid:
+        return None
+    return mid if any(m.get("id") == mid and m.get("role") == "parent" for m in state.get("members", [])) else None
+
+
+def _family_manager(hub, connection):
+    return _owner(connection) or bool(_parent_member(hub, connection))
+
+
+def _prune_parent_access(state):
+    adults = {m["id"] for m in state.get("members", []) if m.get("role") == "parent"}
+    state["parent_access"] = {uid: mid for uid, mid in state.get("parent_access", {}).items()
+        if mid in adults and state.get("child_users", {}).get(uid) == mid and uid != state.get("tablet_user_id")}
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a single Family Hub instance."""
     store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     data = await store.async_load()
     if not isinstance(data, dict):
         data = {}
-    state = {"members": data.get("members", []), "tasks": data.get("tasks", []), "events": data.get("events", []), "external_calendars": data.get("external_calendars", []), "calendar_members": data.get("calendar_members", {}), "child_users": data.get("child_users", {}), "tablet_user_id": data.get("tablet_user_id", ""), "rewards": data.get("rewards", []), "pro_savings_goals": data.get("pro_savings_goals", []), "pro_goal_history": data.get("pro_goal_history", []), "pro_goal_requests": data.get("pro_goal_requests", []), "pro_badge_settings": data.get("pro_badge_settings", {}), "pro_badge_awards": data.get("pro_badge_awards", []), "pro_installation_id": data.get("pro_installation_id") or uuid4().hex, "pro_license_token": data.get("pro_license_token", ""), "pro_license_public_key": data.get("pro_license_public_key", ""), "pro_license_checked_at": data.get("pro_license_checked_at", 0), "pro_license_remote_status": data.get("pro_license_remote_status", ""), "pro_license_last_attempt": data.get("pro_license_last_attempt", 0), "point_entries": data.get("point_entries", []), "task_completions": data.get("task_completions", []), "reminder_settings": data.get("reminder_settings", {"enabled": False, "hour": 8, "include_overdue": True}), "reminder_last_sent": data.get("reminder_last_sent", ""), "push_settings": data.get("push_settings", {"enabled": False, "devices": {}}), "push_last_sent": data.get("push_last_sent", {}), "push_sent_at": data.get("push_sent_at", {}), "routines": data.get("routines", []), "routine_checks": data.get("routine_checks", []), "school_plan": data.get("school_plan", []), "school_years": data.get("school_years", []), "school_year_active": data.get("school_year_active", {}), "school_modes": data.get("school_modes", {}), "school_absences": data.get("school_absences", []), "school_holiday_settings": data.get("school_holiday_settings", {}), "school_holiday_cache": data.get("school_holiday_cache", {}), "school_pack_settings": data.get("school_pack_settings", {}), "school_pack_checks": data.get("school_pack_checks", []), "work_plan": data.get("work_plan", []), "work_exceptions": data.get("work_exceptions", []), "work_alert": data.get("work_alert", {"enabled": False, "minutes": 30}), "work_alert_sent": data.get("work_alert_sent", []), "family_lists": data.get("family_lists", []), "display_settings": data.get("display_settings", {"enabled": False, "photos": [], "rotate_seconds": 30}), "family_challenge": data.get("family_challenge", {"enabled": False, "goal": 30}), "family_reward_claims": data.get("family_reward_claims", []), "birthday_settings": data.get("birthday_settings", {"enabled": False, "days_before": 7, "hour": 8}), "birthday_last_sent": data.get("birthday_last_sent", ""), "notification_center": data.get("notification_center", {"quiet_enabled": False, "quiet_start": 21, "quiet_end": 7, "categories": {}}), "extra_alert_sent": data.get("extra_alert_sent", []), "overview_settings": data.get("overview_settings", {"order": ["tasks", "events", "work", "birthdays", "school", "meals"], "hidden": []})}
+    state = {"members": data.get("members", []), "tasks": data.get("tasks", []), "events": data.get("events", []), "external_calendars": data.get("external_calendars", []), "calendar_members": data.get("calendar_members", {}), "child_users": data.get("child_users", {}), "parent_access": data.get("parent_access", {}) if isinstance(data.get("parent_access"), dict) else {}, "tablet_user_id": data.get("tablet_user_id", ""), "rewards": data.get("rewards", []), "pro_savings_goals": data.get("pro_savings_goals", []), "pro_goal_history": data.get("pro_goal_history", []), "pro_goal_requests": data.get("pro_goal_requests", []), "pro_badge_settings": data.get("pro_badge_settings", {}), "pro_badge_awards": data.get("pro_badge_awards", []), "pro_installation_id": data.get("pro_installation_id") or uuid4().hex, "pro_license_token": data.get("pro_license_token", ""), "pro_license_public_key": data.get("pro_license_public_key", ""), "pro_license_checked_at": data.get("pro_license_checked_at", 0), "pro_license_remote_status": data.get("pro_license_remote_status", ""), "pro_license_last_attempt": data.get("pro_license_last_attempt", 0), "point_entries": data.get("point_entries", []), "task_completions": data.get("task_completions", []), "reminder_settings": data.get("reminder_settings", {"enabled": False, "hour": 8, "include_overdue": True}), "reminder_last_sent": data.get("reminder_last_sent", ""), "push_settings": data.get("push_settings", {"enabled": False, "devices": {}}), "push_last_sent": data.get("push_last_sent", {}), "push_sent_at": data.get("push_sent_at", {}), "routines": data.get("routines", []), "routine_checks": data.get("routine_checks", []), "school_plan": data.get("school_plan", []), "school_years": data.get("school_years", []), "school_year_active": data.get("school_year_active", {}), "school_modes": data.get("school_modes", {}), "school_absences": data.get("school_absences", []), "school_holiday_settings": data.get("school_holiday_settings", {}), "school_holiday_cache": data.get("school_holiday_cache", {}), "school_pack_settings": data.get("school_pack_settings", {}), "school_pack_checks": data.get("school_pack_checks", []), "work_plan": data.get("work_plan", []), "work_exceptions": data.get("work_exceptions", []), "work_alert": data.get("work_alert", {"enabled": False, "minutes": 30}), "work_alert_sent": data.get("work_alert_sent", []), "family_lists": data.get("family_lists", []), "display_settings": data.get("display_settings", {"enabled": False, "photos": [], "rotate_seconds": 30}), "family_challenge": data.get("family_challenge", {"enabled": False, "goal": 30}), "family_reward_claims": data.get("family_reward_claims", []), "birthday_settings": data.get("birthday_settings", {"enabled": False, "days_before": 7, "hour": 8}), "birthday_last_sent": data.get("birthday_last_sent", ""), "notification_center": data.get("notification_center", {"quiet_enabled": False, "quiet_start": 21, "quiet_end": 7, "categories": {}}), "extra_alert_sent": data.get("extra_alert_sent", []), "overview_settings": data.get("overview_settings", {"order": ["tasks", "events", "work", "birthdays", "school", "meals"], "hidden": []})}
+    _prune_parent_access(state)
     # Persist the installation identifier immediately, even if the family makes no edits.
     if not data.get("pro_installation_id"):
         await store.async_save(state)
@@ -156,7 +181,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL,
             sidebar_title="Family Hub",
             sidebar_icon="mdi:home-heart",
-            module_url=f"/{DOMAIN}_static/panel.js?v=1.9.2",
+            module_url=f"/{DOMAIN}_static/panel.js?v=1.9.3",
             require_admin=False,
         )
         hub_data["panel_registered"] = True
@@ -184,6 +209,8 @@ def _child_member(hub, connection):
     """Return the member selected for this authenticated HA account, or None."""
     user = connection.user
     if not user or not user.is_active or user.is_admin:
+        return None
+    if _parent_member(hub, connection):
         return None
     if user.id == hub["state"].get("tablet_user_id"):
         member_id = hub.setdefault("tablet_selection", {}).get(user.id)
@@ -333,8 +360,17 @@ def _require_pro_kids(hub, connection, msg):
 def _visible_state(hub, connection):
     """Never give a child's account other people's tasks, events or calendar sources."""
     state = hub["state"]
-    if _owner(connection):
-        return {**{k:v for k,v in state.items() if k != "pro_license_token"}, "_pro_license": _pro_license_status(state), "_pro_access": {"kids_pro": _pro_kids_enabled(state)}, "_meal_planner_available": _meal_planner_installed(hub), "_challenge_progress": _challenge_progress(state), "_role": "admin"}
+    if _family_manager(hub, connection):
+        admin = _owner(connection)
+        excluded = {"pro_license_token"}
+        if not admin:
+            excluded.update({"child_users", "parent_access", "tablet_user_id", "pro_license_public_key",
+                "pro_installation_id", "pro_license_checked_at", "pro_license_last_attempt", "pro_license_remote_status",
+                "push_settings", "push_sent_at", "push_last_sent", "extra_alert_sent"})
+        return {**{k:v for k,v in state.items() if k not in excluded},
+                **({"_pro_license": _pro_license_status(state)} if admin else {}),
+                "_pro_access": {"kids_pro": _pro_kids_enabled(state)}, "_meal_planner_available": _meal_planner_installed(hub),
+                "_challenge_progress": _challenge_progress(state), "_role": "admin" if admin else "parent"}
     user = connection.user
     if user and user.is_active and user.id == state.get("tablet_user_id"):
         member_id = _child_member(hub, connection)
@@ -476,6 +512,7 @@ async def ws_tablet_settings_save(hass, connection, msg):
     async with hub["lock"]:
         hub["state"]["tablet_user_id"] = uid
         hub.setdefault("tablet_selection", {}).clear()
+        _prune_parent_access(hub["state"])
         await hub["store"].async_save(hub["state"])
     connection.send_result(msg["id"], _visible_state(hub, connection))
 
@@ -531,8 +568,9 @@ async def ws_member_save(hass, connection, msg):
             member.update(name=name, color=color, avatar=avatar, role=msg["role"], birthday=birthday, child_calendar_enabled=msg["child_calendar_enabled"])
         else:
             members.append({"id": uuid4().hex, "name": name, "color": color, "avatar": avatar, "role": msg["role"], "birthday": birthday, "child_calendar_enabled": msg["child_calendar_enabled"]})
+        _prune_parent_access(hub["state"])
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/member_delete", vol.Required("member_id"): str})
@@ -574,8 +612,9 @@ async def ws_member_delete(hass, connection, msg):
         hub["state"]["routine_checks"] = [c for c in hub["state"].get("routine_checks", []) if c.get("member_id") != msg["member_id"]]
         hub["state"].setdefault("pro_badge_settings", {}).pop(msg["member_id"], None)
         hub["state"]["pro_badge_awards"] = [a for a in hub["state"].get("pro_badge_awards", []) if a.get("member_id") != msg["member_id"]]
+        _prune_parent_access(hub["state"])
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({
@@ -593,7 +632,7 @@ async def ws_member_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_task_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     try:
@@ -628,7 +667,7 @@ async def ws_task_save(hass, connection, msg):
         else:
             tasks.append({"id": uuid4().hex, **fields, "done": False, "done_members": []})
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({
@@ -639,7 +678,7 @@ async def ws_task_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_task_toggle(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or (not _owner(connection) and not _child_member(hub, connection)):
+    if hub is None or (not _family_manager(hub, connection) and not _child_member(hub, connection)):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     async with hub["lock"]:
@@ -649,7 +688,7 @@ async def ws_task_toggle(hass, connection, msg):
             connection.send_error(msg["id"], "not_found", "Aufgabe nicht gefunden")
             return
         assignees = task.get("assignees", [])
-        if _owner(connection):
+        if _family_manager(hub, connection):
             member_id = msg.get("member_id") or (assignees[0] if len(assignees) == 1 else "")
             if assignees and member_id not in assignees:
                 connection.send_error(msg["id"], "invalid_data", "Bitte die Person auswählen, die die Aufgabe erledigt hat")
@@ -736,13 +775,13 @@ async def ws_task_toggle(hass, connection, msg):
 @websocket_api.async_response
 async def ws_task_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     async with hub["lock"]:
         hub["state"]["tasks"] = [t for t in hub["state"]["tasks"] if t["id"] != msg["task_id"]]
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 
@@ -756,7 +795,7 @@ async def ws_task_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_reward_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Belohnungen ändern")
         return
     try:
@@ -785,7 +824,7 @@ async def ws_reward_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_reward_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     async with hub["lock"]:
@@ -802,7 +841,7 @@ async def ws_reward_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_reward_redeem(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Punkte einlösen")
         return
     async with hub["lock"]:
@@ -831,7 +870,7 @@ async def ws_reward_redeem(hass, connection, msg):
 @websocket_api.async_response
 async def ws_points_adjust(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Administratoren dürfen Punkte ändern")
         return
     async with hub["lock"]:
@@ -906,7 +945,7 @@ async def ws_pro_badge_settings_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
     if hub is not None and not _require_pro_kids(hub, connection, msg):
         return
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Abzeichen einstellen")
         return
     async with hub["lock"]:
@@ -934,7 +973,7 @@ async def ws_pro_goal_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
     if hub is not None and not _require_pro_kids(hub, connection, msg):
         return
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Sparziele verwalten")
         return
     async with hub["lock"]:
@@ -966,7 +1005,7 @@ async def ws_pro_goal_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_pro_goal_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Sparziele verwalten")
         return
     async with hub["lock"]:
@@ -996,7 +1035,7 @@ async def ws_pro_goal_deposit(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
     if hub is not None and not _require_pro_kids(hub, connection, msg):
         return
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Sterne für Wünsche zurücklegen")
         return
     async with hub["lock"]:
@@ -1033,7 +1072,7 @@ async def ws_pro_goal_request(hass, connection, msg):
         connection.send_error(msg["id"], "not_found", "Family Hub nicht verfügbar")
         return
     member_id = msg["member_id"]
-    if not _owner(connection) and _child_member(hub, connection) != member_id:
+    if not _family_manager(hub, connection) and _child_member(hub, connection) != member_id:
         connection.send_error(msg["id"], "unauthorized", "Nur eigene Wünsche anfragen")
         return
     async with hub["lock"]:
@@ -1068,7 +1107,7 @@ async def ws_pro_goal_request_decide(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
     if hub is not None and not _require_pro_kids(hub, connection, msg):
         return
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Anfragen bestätigen")
         return
     async with hub["lock"]:
@@ -1104,7 +1143,7 @@ async def ws_pro_goal_complete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
     if hub is not None and not _require_pro_kids(hub, connection, msg):
         return
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Wünsche abschließen")
         return
     async with hub["lock"]:
@@ -1156,7 +1195,7 @@ def _event_time(value, all_day=False):
 @websocket_api.async_response
 async def ws_event_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     try:
@@ -1192,14 +1231,14 @@ async def ws_event_save(hass, connection, msg):
         else:
             events.append({"id": uuid4().hex, **fields})
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/event_delete", vol.Required("event_id"): str})
 @websocket_api.async_response
 async def ws_event_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     async with hub["lock"]:
@@ -1209,7 +1248,7 @@ async def ws_event_delete(hass, connection, msg):
             return
         hub["state"]["events"] = [e for e in events if e["id"] != msg["event_id"]]
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/calendar_sources"})
@@ -1246,7 +1285,7 @@ async def ws_calendar_select(hass, connection, msg):
         hub["state"]["external_calendars"] = ids
         hub["state"]["calendar_members"] = {k: v for k, v in hub["state"].get("calendar_members", {}).items() if k in ids}
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({
@@ -1275,7 +1314,7 @@ async def ws_calendar_member_assign(hass, connection, msg):
         else:
             mappings.pop(calendar_id, None)
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
 @websocket_api.websocket_command({
@@ -1287,7 +1326,7 @@ async def ws_calendar_member_assign(hass, connection, msg):
 async def ws_calendar_events(hass, connection, msg):
     """Fetch selected Home Assistant calendars read-only in a bounded window."""
     hub = hass.data.get(DOMAIN)
-    if hub is None or not _owner(connection):
+    if hub is None or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     try:
@@ -1348,7 +1387,7 @@ async def ws_child_accounts(hass, connection, msg):
     connection.send_result(msg["id"], {
         "users": [{"id": u.id, "name": u.name or "Benutzer", "active": u.is_active}
                   for u in users if u.is_active and not u.is_admin and not u.system_generated],
-        "assignments": hub["state"].get("child_users", {}), "tablet_user_id": hub["state"].get("tablet_user_id", "")})
+        "assignments": hub["state"].get("child_users", {}), "parent_access": hub["state"].get("parent_access", {}), "tablet_user_id": hub["state"].get("tablet_user_id", "")})
 
 
 @websocket_api.websocket_command({
@@ -1383,8 +1422,42 @@ async def ws_child_assign(hass, connection, msg):
                 assignments.pop(uid, None)
         if user_id:
             assignments[user_id] = member_id
+        _prune_parent_access(hub["state"])
         await hub["store"].async_save(hub["state"])
-        connection.send_result(msg["id"], {"assignments": dict(assignments)})
+        connection.send_result(msg["id"], {"assignments": dict(assignments), "parent_access": dict(hub["state"].get("parent_access", {}))})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/parent_access_save",
+    vol.Required("user_id"): str,
+    vol.Required("member_id"): str,
+    vol.Required("enabled"): bool,
+})
+@websocket_api.async_response
+async def ws_parent_access_save(hass, connection, msg):
+    """Only HA administrators may grant or revoke Family Hub parent access."""
+    hub = hass.data.get(DOMAIN)
+    if not hub or not _owner(connection):
+        connection.send_error(msg["id"], "unauthorized", "Nur Home-Assistant-Administratoren")
+        return
+    uid, mid = msg["user_id"], msg["member_id"]
+    async with hub["lock"]:
+        state = hub["state"]
+        grants = state.setdefault("parent_access", {})
+        if msg["enabled"]:
+            user = await hass.auth.async_get_user(uid)
+            if (not user or not user.is_active or user.is_admin or user.system_generated
+                    or uid == state.get("tablet_user_id")
+                    or state.get("child_users", {}).get(uid) != mid
+                    or not any(m.get("id") == mid and m.get("role") == "parent" for m in state["members"])):
+                connection.send_error(msg["id"], "invalid_user", "Aktives, verknüpftes Elternkonto auswählen")
+                return
+            grants[uid] = mid
+        elif grants.get(uid) == mid:
+            grants.pop(uid, None)
+        _prune_parent_access(state)
+        await hub["store"].async_save(state)
+        connection.send_result(msg["id"], {"parent_access": dict(state["parent_access"])})
 
 
 @websocket_api.websocket_command({
@@ -1824,7 +1897,7 @@ def _routine_icon(value):
 @websocket_api.async_response
 async def ws_routine_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Routinen bearbeiten")
         return
     try:
@@ -1876,7 +1949,7 @@ async def ws_routine_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_routine_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -1902,7 +1975,7 @@ async def ws_routine_toggle(hass, connection, msg):
     if not hub:
         connection.send_error(msg["id"], "not_ready", "Family Hub nicht bereit")
         return
-    is_admin = _owner(connection)
+    is_admin = _family_manager(hub, connection)
     child_id = _child_member(hub, connection) if not is_admin else None
     if not is_admin and not child_id:
         connection.send_error(msg["id"], "unauthorized", "Kein Zugriff")
@@ -1941,7 +2014,7 @@ async def ws_routine_toggle(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_mode_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen den Plantyp ändern")
         return
     if msg["member_id"] not in {m["id"] for m in hub["state"]["members"] if m.get("role", "child") == "child"}:
@@ -1966,7 +2039,7 @@ _SCHOOL_ICONS = ("🎒", "📚", "✏️", "🎨", "⚽", "🎵", "🧮", "🔬"
 @websocket_api.async_response
 async def ws_school_year_start(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     try:
@@ -2005,7 +2078,7 @@ async def ws_school_year_start(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_year_restore(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     import copy
@@ -2041,7 +2114,7 @@ async def ws_school_year_restore(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen den Stundenplan bearbeiten")
         return
     try:
@@ -2090,7 +2163,7 @@ async def ws_school_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2223,7 +2296,7 @@ async def _refresh_school_holidays(hass, force=False):
 @websocket_api.async_response
 async def ws_school_holiday_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Ferien automatisch aktivieren")
         return
     if msg["region"] not in HOLIDAY_REGIONS[msg["country"]]:
@@ -2247,7 +2320,7 @@ async def ws_school_holiday_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_holiday_refresh(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     await _refresh_school_holidays(hass, force=True)
@@ -2266,7 +2339,7 @@ async def ws_school_holiday_refresh(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_absence_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Abwesenheiten bearbeiten")
         return
     try:
@@ -2308,7 +2381,7 @@ async def ws_school_absence_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_school_absence_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2335,7 +2408,7 @@ async def ws_school_absence_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_work_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen den Dienstplan bearbeiten")
         return
     try:
@@ -2372,7 +2445,7 @@ async def ws_work_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_work_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2412,7 +2485,7 @@ def _work_for_date(state, member_id, day):
 @websocket_api.async_response
 async def ws_work_exception_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Dienständerungen bearbeiten")
         return
     try:
@@ -2462,7 +2535,7 @@ async def ws_work_exception_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_work_exception_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2484,7 +2557,7 @@ async def ws_work_exception_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_work_alert_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2563,7 +2636,7 @@ def _list_visible_to_member(item, member_id):
 @websocket_api.async_response
 async def ws_list_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Listen verwalten")
         return
     try:
@@ -2598,7 +2671,7 @@ async def ws_list_save(hass, connection, msg):
 @websocket_api.async_response
 async def ws_list_item_add(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern können Einträge erstellen")
         return
     try:
@@ -2630,7 +2703,7 @@ async def ws_list_item_toggle(hass, connection, msg):
     if not hub:
         connection.send_error(msg["id"], "not_ready", "Family Hub nicht bereit")
         return
-    admin = _owner(connection)
+    admin = _family_manager(hub, connection)
     member = _child_member(hub, connection) if not admin else None
     if not admin and not member:
         connection.send_error(msg["id"], "unauthorized", "Kein Zugriff")
@@ -2657,7 +2730,7 @@ async def ws_list_item_toggle(hass, connection, msg):
 @websocket_api.async_response
 async def ws_list_item_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2681,7 +2754,7 @@ async def ws_list_item_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_list_reset(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2702,7 +2775,7 @@ async def ws_list_reset(hass, connection, msg):
 @websocket_api.async_response
 async def ws_list_delete(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern")
         return
     async with hub["lock"]:
@@ -2725,7 +2798,7 @@ async def ws_list_delete(hass, connection, msg):
 @websocket_api.async_response
 async def ws_challenge_settings_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen das Familienziel ändern")
         return
     async with hub["lock"]:
@@ -2742,7 +2815,7 @@ async def ws_challenge_settings_save(hass, connection, msg):
 async def ws_family_reward_claim(hass, connection, msg):
     """Parents acknowledge the shared reward once per calendar week."""
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen die Familienbelohnung einlösen")
         return
     async with hub["lock"]:
@@ -2856,7 +2929,7 @@ def _pack_items(state, member_id, iso):
 @websocket_api.async_response
 async def ws_school_pack_config_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen die Packliste einstellen")
         return
     member_id = msg["member_id"]
@@ -2946,7 +3019,7 @@ def _birthday_next(birthday, today):
 @websocket_api.async_response
 async def ws_birthday_settings_save(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Eltern dürfen Erinnerungen ändern")
         return
     async with hub["lock"]:
@@ -3012,7 +3085,7 @@ _OVERVIEW_KEYS = ("tasks", "events", "work", "birthdays", "school", "meals")
 async def ws_overview_settings_save(hass, connection, msg):
     """Save parent-only dashboard visibility and tile order."""
     hub = hass.data.get(DOMAIN)
-    if not hub or not _owner(connection):
+    if not hub or not _family_manager(hub, connection):
         connection.send_error(msg["id"], "unauthorized", "Nur Administratoren dürfen die Startseite anpassen")
         return
     order, hidden = msg["order"], msg["hidden"]
@@ -3255,7 +3328,7 @@ def _register_commands_once(hass: HomeAssistant) -> None:
         ws_reward_save, ws_reward_delete, ws_reward_redeem, ws_points_adjust, ws_pro_goal_save, ws_pro_goal_delete, ws_pro_goal_deposit, ws_pro_goal_request, ws_pro_goal_request_decide, ws_pro_goal_complete, ws_pro_badge_settings_save,
         ws_event_save, ws_event_delete,
         ws_calendar_sources, ws_calendar_select, ws_calendar_member_assign, ws_calendar_events,
-        ws_child_accounts, ws_child_assign, ws_child_qr, ws_tablet_enter, ws_tablet_select, ws_tablet_settings_save, ws_display_settings_save,
+        ws_child_accounts, ws_child_assign, ws_parent_access_save, ws_child_qr, ws_tablet_enter, ws_tablet_select, ws_tablet_settings_save, ws_display_settings_save,
         ws_child_task_create, ws_child_event_create, ws_challenge_settings_save, ws_family_reward_claim, ws_meal_week,
     ):
         websocket_api.async_register_command(hass, command)

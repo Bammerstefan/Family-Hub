@@ -1,5 +1,5 @@
 /* BamLabs Family Hub — no external libraries, local Home Assistant storage. */
-const FAMILY_HUB_UI_VERSION = "1.9.2";
+const FAMILY_HUB_UI_VERSION = "1.9.3";
 class BamLabsFamilyHubPanel extends HTMLElement {
   constructor() {
     super();
@@ -120,9 +120,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       this.loaded = true;
       this.error = "";
       this.checkVersion();
-      if (this.data._role === "admin") {
-        this.loadCalendarSources();
-        this.loadPushDevices();
+      if (["admin","parent"].includes(this.data._role)) {
+        if(this.data._role === "admin"){this.loadCalendarSources();this.loadPushDevices();}
         this.refreshExternalEvents();
         // Read-only preview, loaded only if Meal Planner is present.
         if (this.data._meal_planner_available) this.loadMealWeek();
@@ -363,6 +362,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(child && !assignedParent && this.data.school_pack_settings?.[this.data.members?.[0]?.id]?.enabled) tabs.splice(5,0,["pack","🎒 Schultasche"]);
     if(assignedParent){const schoolTab=tabs.find(t=>t[0]==="school");if(schoolTab){schoolTab[0]="work";schoolTab[1]="💼 Mein Dienstplan";}}
     if(this.data._meal_planner_available) tabs.push(["meals","🍽️ Unser Essen"]);
+    if(this.data._role==="parent"){const i=tabs.findIndex(t=>t[0]==="settings");if(i>=0)tabs.splice(i,1);if(this.tab==="settings")this.tab="today";}
     tabs.forEach(([id,label])=>{
       nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editEvent=null;this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id?"selected":""}`));
     });page.append(nav);
@@ -387,7 +387,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       if(this.tab==="members") this.renderMembers(page);
       if(this.tab==="calendar") this.renderCalendar(page);
       if(this.tab==="tasks") this.renderTasks(page);
-      if(this.tab==="settings") this.renderSettings(page);
+      if(this.tab==="settings" && this.data._role==="admin") this.renderSettings(page);
       if(this.tab==="meals") this.renderMealWeek(page);
     }
     page.append(this.el("div","small footer","Der Family Hub speichert die Familiendaten lokal in Home Assistant."));
@@ -863,7 +863,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const section=this.el("section","panel");section.append(this.cardTitle("Familienkalender"));
     const hint=this.el("div","actions");
     hint.append(this.el("span","small",`${(this.data.external_calendars||[]).length} Home-Assistant-Kalender eingeblendet`));
-    hint.append(this.button("⚙️ Kalender einstellen",()=>{this.tab="settings";this.showCalendarSetup=true;this.render();this.loadCalendarSources();},"btn secondary"));
+    if(this.data._role==="admin")hint.append(this.button("⚙️ Kalender einstellen",()=>{this.tab="settings";this.showCalendarSetup=true;this.render();this.loadCalendarSources();},"btn secondary"));
     section.append(hint);
     const bar=this.el("div","calbar"),move=this.el("div","actions");
     move.append(this.button("‹",()=>{this.changeCalendar(-1);},"btn secondary"),this.button("Heute",()=>{this.calendarAnchor=new Date();this.render();},"btn secondary"),this.button("›",()=>{this.changeCalendar(1);},"btn secondary"));bar.append(move);
@@ -925,8 +925,17 @@ class BamLabsFamilyHubPanel extends HTMLElement {
   async assignChildAccount(memberId, userId) {
     try {
       const result=await this._hass.callWS({type:"bamlabs_family_hub/child_assign",member_id:memberId,user_id:userId});
-      this.childAccounts.assignments=result.assignments;this.qrFor=null;this.error="";this.render();
+      this.childAccounts.assignments=result.assignments;this.childAccounts.parent_access=result.parent_access||{};this.qrFor=null;this.error="";this.render();
     }catch(e){this.error=e.message||String(e);this.render();}
+  }
+  async setParentAccess(member, userId, enabled) {
+    if(this.data._role!=="admin" || !userId)return;
+    try {
+      const result=await this._hass.callWS({type:"bamlabs_family_hub/parent_access_save",member_id:member.id,user_id:userId,enabled});
+      this.childAccounts.parent_access=result.parent_access||{};
+      this.error="";this.savedNotice=enabled?"✅ Elternzugang freigegeben.":"✅ Elternzugang widerrufen.";
+    }catch(e){this.error=e.message||String(e);this.savedNotice="";}
+    this.render();
   }
   async showChildQr(member) {
     const url=new URL("/bamlabs-family-hub",window.location.origin);
@@ -1246,10 +1255,11 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     }
     intro.append(center);
 
-    intro.append(this.el("h3",null,"📱 Kinder & Handy-Zugang"));
+    intro.append(this.el("h3",null,"📱 Familienkonten & Elternfreigabe"));
+    intro.append(this.el("p","small","Elternprofil mit seinem bestehenden normalen HA-Konto verbinden und anschließend Elternzugang freigeben. Die Person erhält Zugriff auf die gemeinsamen Familiendaten und bereits ausgewählte Kalender, nicht auf Home-Assistant-Administratorfunktionen. Die Freigabe lässt sich jederzeit widerrufen."));
     intro.append(this.el("p","small","Jedes Kind bekommt einen persönlichen QR-Code. Der Code öffnet Family Hub auf dem Handy – ohne Passwort im QR-Code. Zur Anmeldung benötigt das Kind einmalig ein eigenes Home-Assistant-Konto ohne Administratorrechte."));
     intro.append(this.el("p","small","1. Unter Einstellungen → Personen → Benutzer ein eigenes normales Benutzerkonto für jedes Kind anlegen. 2. Hier das Konto mit dem Kind verbinden. 3. QR-Code mit dem Handy scannen und beim ersten Aufruf anmelden. Danach sieht das Kind nur seine zugewiesenen Aufgaben und Termine."));
-    intro.append(this.button(this.childAccounts?"Benutzer neu laden":"Kinderkonten anzeigen",()=>this.fetchChildAccounts(),"btn secondary"));
+    intro.append(this.button(this.childAccounts?"Benutzer neu laden":"Familienkonten anzeigen",()=>this.fetchChildAccounts(),"btn secondary"));
     intro.append(this.el("h3",null,"🖥️ Familientablet mit Kinderauswahl"));
     intro.append(this.el("p","small","Für das Küchentablet ein eigenes Home-Assistant-Konto ohne Administratorrechte anlegen. Nur dieses Konto zeigt die großen Kinderkacheln. Die Elternverwaltung bleibt geschützt und ist mit dem Tablet-Konto nicht zugänglich."));
     if(this.childAccounts) {
@@ -1262,7 +1272,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       choice.value=this.childAccounts.tablet_user_id||"";
       field.append(choice);intro.append(field);
       intro.append(this.button("💾 Tablet-Zugang speichern",()=>this.request("tablet_settings_save",{user_id:choice.value}),"btn"));
-      intro.append(this.el("p","small","Danach am Tablet mit genau diesem Benutzer anmelden und den Family Hub öffnen. Beim Öffnen des Family Hub erscheint immer zuerst die Kinderauswahl. Über „Kind wechseln“ kommt man auch direkt zurück. Für Elternfunktionen ist eine separate Anmeldung mit einem Administrator-Konto erforderlich."));
+      intro.append(this.el("p","small","Danach am Tablet mit genau diesem Benutzer anmelden und den Family Hub öffnen. Beim Öffnen des Family Hub erscheint immer zuerst die Kinderauswahl. Über „Kind wechseln“ kommt man auch direkt zurück. Für Elternfunktionen ist eine separate Anmeldung mit einem freigegebenen Elternkonto oder Administrator-Konto erforderlich."));
     }
     page.append(intro);
     if(!this.childAccounts)return;
@@ -1271,13 +1281,19 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       const wrap=this.el("section","panel");
       const head=this.el("div","item");const dot=this.el("span","dot");dot.style.background=m.color;
       head.append(dot,this.el("strong",null,m.name));wrap.append(head);
-      const label=this.el("label","field");label.append(this.el("span","field-title","Home-Assistant-Konto für dieses Kind"));
+      const label=this.el("label","field");label.append(this.el("span","field-title","Home-Assistant-Konto für dieses Familienmitglied"));
       const select=this.el("select");
       const empty=this.el("option",null,"Noch nicht verbunden");empty.value="";select.append(empty);
-      this.childAccounts.users.forEach(u=>{const opt=this.el("option",null,u.name);opt.value=u.id;select.append(opt);});
+      this.childAccounts.users.filter(u=>u.id!==this.childAccounts.tablet_user_id).forEach(u=>{const opt=this.el("option",null,u.name);opt.value=u.id;select.append(opt);});
       const assigned=Object.entries(this.childAccounts.assignments).find(([,id])=>id===m.id)?.[0]||"";
       select.value=assigned;
       select.addEventListener("change",()=>this.assignChildAccount(m.id,select.value));label.append(select);wrap.append(label);
+      if(m.role==="parent"){
+        const granted=!!assigned && this.childAccounts.parent_access?.[assigned]===m.id;
+        wrap.append(this.el("p","small",granted?"✅ Elternzugang aktiv – Familienverwaltung ohne HA-Administratorrechte.":"🔒 Elternzugang nicht freigegeben."));
+        const action=this.button(granted?"Elternzugang widerrufen":"Elternzugang freigeben",()=>this.setParentAccess(m,assigned,!granted),"btn secondary");
+        action.disabled=!assigned;wrap.append(action);
+      }
       const buttons=this.el("div","actions");
       const qrButton=this.button("📷 QR-Code anzeigen",()=>this.showChildQr(m));qrButton.disabled=!assigned;buttons.append(qrButton);wrap.append(buttons);
       if(this.qrFor && this.qrFor.member===m.name){
@@ -2641,7 +2657,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     return form;
   }
   renderPointsAdmin(page) {
-    if(this.data._role !== "admin") return;
+    if(!["admin","parent"].includes(this.data._role)) return;
     const panel=this.el("section","panel");
     panel.append(this.cardTitle("⭐ Punkte & Sterne verwalten"));
     panel.append(this.el("p","small","Verfügbare Sterne aller Familienmitglieder. Bereits eingelöste oder zurückgelegte Sterne bleiben unverändert."));
@@ -2670,8 +2686,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
   renderMembers(page) {
     this.renderPointsAdmin(page);
     const card=this.el("section","panel");card.append(this.cardTitle("Familienmitglieder"));
-    const add=this.button(this.editMember?"Bearbeitung abbrechen":"+ Familienmitglied hinzufügen",()=>{this.editMember=this.editMember?null:{name:"",color:"#3B82F6",avatar:"🙂",role:"child"};this.render();});card.append(add);
-    if(this.editMember){
+    const add=this.button(this.editMember?"Bearbeitung abbrechen":"+ Familienmitglied hinzufügen",()=>{this.editMember=this.editMember?null:{name:"",color:"#3B82F6",avatar:"🙂",role:"child"};this.render();});if(this.data._role==="admin")card.append(add);
+    if(this.editMember && this.data._role==="admin"){
       const f=this.el("form","formgrid");const n=this.input("Name","text",this.editMember.name,"name");n.querySelector("input").required=true;
       const c=this.input("Farbe","color",this.editMember.color,"color");
       const avatarLabel=this.el("label","field");
@@ -2696,8 +2712,10 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const list=this.el("div","list");
     this.data.members.forEach(m=>{const r=this.el("div","item");const dot=this.el("span","dot");dot.style.background=m.color;
       const name=this.el("div","item-main item-title",`${m.avatar||"🙂"} ${m.name} · ${m.role==="parent"?"Elternteil":"Kind"}${m.birthday?" · 🎂 "+m.birthday.slice(8,10)+"."+m.birthday.slice(5,7)+".":""}`);r.append(dot,name);
-      r.append(this.button("Bearbeiten",()=>{this.editMember={...m};this.render();},"btn secondary"));
-      r.append(this.button("Löschen",()=>{if(confirm(`„${m.name}“ löschen? Aufgaben bleiben erhalten, aber die Zuordnung wird entfernt.`))this.request("member_delete",{member_id:m.id});},"btn secondary danger"));list.append(r);
+      if(this.data._role==="admin"){
+        r.append(this.button("Bearbeiten",()=>{this.editMember={...m};this.render();},"btn secondary"));
+        r.append(this.button("Löschen",()=>{if(confirm(`„${m.name}“ löschen? Aufgaben bleiben erhalten, aber die Zuordnung wird entfernt.`))this.request("member_delete",{member_id:m.id});},"btn secondary danger"));
+      }list.append(r);
     });
     if(!this.data.members.length)list.append(this.el("div","empty","Noch keine Familienmitglieder angelegt."));
     card.append(list);page.append(card);

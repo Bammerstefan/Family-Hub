@@ -51,3 +51,7 @@ Mit „Test-Erinnerung“ lässt sich die Funktion manuell prüfen. Kein Handy-P
 
 ## PRO-Vorschau v1.4.0
 Abzeichen sind pro Kind freiwillig aktivierbar. Für einen öffentlichen Verkauf ist die BamLabs-Lizenzprüfung noch einzubauen.
+
+## v1.9.3 – Elternzugang
+
+Unter **Einstellungen → Familienkonten & Elternfreigabe → Familienkonten anzeigen** kann ein HA-Administrator beim bereits verknüpften Elternprofil **Elternzugang freigeben** wählen. Das Konto bleibt ein normales Home-Assistant-Konto. Die Elternansicht bietet Aufgaben und Zuweisungen, interne Termine, Routinen, Schule, Dienstplan, Listen, Punkte und Belohnungen; vorhandene externe Familienkalender sind lesbar. Die Freigabe ist widerrufbar. Kinder- und Tablet-Rechte bleiben wie zuvor; Konto-, Rollen-, Integrations-, Lizenz- und Backupverwaltung bleiben Administratoren vorbehalten. Vor dem Update ein Backup anlegen, Dateien ersetzen, HA neu starten und Family Hub aktualisieren. Siehe CHANGELOG-1.9.3.md.
