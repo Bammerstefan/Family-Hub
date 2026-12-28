@@ -1,5 +1,5 @@
 /* BamLabs Family Hub — no external libraries, local Home Assistant storage. */
-const FAMILY_HUB_UI_VERSION = "1.21.0";
+const FAMILY_HUB_UI_VERSION = "1.21.1";
 class BamLabsFamilyHubPanel extends HTMLElement {
   constructor() {
     super();
@@ -269,6 +269,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       :host {display:block;min-height:100%;font-family:var(--primary-font-family,system-ui,-apple-system,sans-serif);color:var(--primary-text-color,#192238);background:var(--primary-background-color,#f5f7fb)}
       *,*:before,*:after{box-sizing:border-box}button,input,select,textarea{font:inherit}button{cursor:pointer}
       .overview-editor{display:grid;gap:9px;margin:15px 0}.overview-editor-row{display:flex;align-items:center;gap:9px;border:1px solid var(--divider-color,#dde3eb);background:var(--card-background-color,#fff);padding:10px;border-radius:12px;min-width:0}.overview-editor-row input{width:21px;height:21px;flex-shrink:0}.overview-editor-name{flex:1;min-width:0;font-weight:650}.overview-move{padding:7px 11px;min-width:38px}.page{max-width:1120px;margin:0 auto;padding:24px 20px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{font-size:25px;font-weight:800;letter-spacing:-.6px}.small{font-size:13px;color:var(--secondary-text-color,#697386)}.nav{display:flex;gap:9px;overflow:auto;margin:23px 0}.tab{border:1px solid var(--divider-color,#dfe5ee);background:var(--card-background-color,#fff);padding:11px 16px;border-radius:12px;color:inherit;white-space:nowrap;font-weight:650}.tab.selected{background:#1464db;color:white;border-color:#1464db}
+      .module-menu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:10px 0 18px}.module-menu-button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:4px;padding:12px 14px;min-height:60px;border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#192238);overflow-wrap:anywhere}.module-menu-button:hover{border-color:var(--primary-color,#3784d7)}.module-menu-caption{font-size:12px;color:var(--secondary-text-color,#64748b)}
       .review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin:12px 0}.review-person{border:1px solid var(--divider-color,#dfe5ee);border-radius:14px;padding:12px;margin:8px 0;min-width:0}.review-person h3{margin:0 0 10px}.review-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:8px;margin:10px 0}.review-metric{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:10px;background:var(--secondary-background-color,#f3f5f8);min-width:0}.review-metric strong{font-size:24px}.review-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end}.review-day{display:grid;gap:5px;text-align:center;min-width:0}.review-track{height:55px;display:flex;align-items:flex-end;background:var(--secondary-background-color,#f3f5f8);border-radius:5px;overflow:hidden}.review-bar{width:100%;background:var(--primary-color,#4f83c2);border-radius:5px 5px 0 0}.review-highlights{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.review-highlight{background:var(--secondary-background-color,#f3f5f8);border:1px solid var(--divider-color,#dfe5ee);padding:5px 9px;border-radius:14px;font-size:12px}
       .template-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}.template-card,.template-row{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:12px;margin:8px 0;min-width:0}.template-card h3{margin:0 0 8px}.template-row .formgrid{margin-top:8px}.template-card .actions{flex-wrap:wrap;margin-top:8px}.template-card details{margin:6px 0}
       .doc-list{display:grid;gap:8px;margin:12px 0}.doc-record{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:12px;min-width:0}.doc-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer}.doc-status{font-size:.85em;border-radius:20px;padding:4px 9px;background:var(--secondary-background-color)}.doc-late{color:var(--error-color,#b91c1c)}.doc-soon{color:var(--warning-color,#b45309)}.doc-ok{color:var(--success-color,#15803d)}.doc-field{padding:7px 0;overflow-wrap:anywhere;white-space:pre-wrap}.doc-record details{margin:8px 0}.doc-record textarea{width:100%;resize:vertical}
@@ -391,16 +392,22 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(assignedParent){const schoolTab=tabs.find(t=>t[0]==="school");if(schoolTab){schoolTab[0]="work";schoolTab[1]="💼 Mein Dienstplan";}}
     if(this.data._meal_planner_available) tabs.push(["meals","🍽️ Unser Essen"]);
     if(this.data._role==="parent"){const i=tabs.findIndex(t=>t[0]==="settings");if(i>=0)tabs.splice(i,1);if(this.tab==="settings")this.tab="today";}
+    const extraTabs=["more","board","chat","money","pets","documents","review","templates","cockpit"];
+    const modules=this.additionalModules();
+    const unread=modules.reduce((sum,m)=>sum+m.unread,0);
+    if(modules.length||extraTabs.includes(this.tab)||(child&&this.data._tablet_mode&&(this.data.chat_enabled||this.data.money_enabled||this.data.documents_enabled)))tabs.splice(1,0,["more","⋯ Mehr"+(unread?" ("+unread+")":"")]);
     tabs.forEach(([id,label])=>{
-      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.editBoard=null;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id?"selected":""}`));
+      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.editBoard=null;this.cockpitEdit=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id||(id==="more"&&extraTabs.includes(this.tab))?"selected":""}`));
     });page.append(nav);
     if(this.savedNotice) page.append(this.el("div","save-success",this.savedNotice));
     if(this.error) page.append(this.el("div","notice",`Hinweis: ${this.error}`));
     // Admin: content follows the navigation directly. Children have a separate
     // welcome/shortcut card, so their scroll target is inserted after that card.
-    if(!child) page.append(this.el("div","hub-content-start"));
+    if(!child||extraTabs.includes(this.tab)||this.tab==="printweek") page.append(this.el("div","hub-content-start"));
     if(!this.loaded) {page.append(this.el("div","panel",this.busy?"Daten werden geladen …":"Keine Verbindung zu Family Hub. Bitte Integration prüfen."));root.append(page);return;}
-    if(this.tab==="review"){this.renderReview(page);}
+    if(this.tab==="more"){this.renderMore(page);}
+    else if(this.tab==="board"||this.tab==="cockpit"){this.renderExtraPage(page,this.tab,child);}
+    else if(this.tab==="review"){this.renderReview(page);}
     else if(this.tab==="templates"){this.renderTemplates(page);}
     else if(this.tab==="printweek"){this.renderPrintWeek(page);}
     else if(this.tab==="documents"){this.renderDocuments(page);}
@@ -824,16 +831,68 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(panel);
   }
   async refreshCockpit() {
-    if(!this.isConnected||!this.loaded||this.busy||this.tab!=="today"||this.cockpitEdit||this.childForm||this.editBoard||this.displayMode||document.hidden||this.cockpitPending)return;
+    if(!this.isConnected||!this.loaded||this.busy||!["today","more","board","cockpit"].includes(this.tab)||this.cockpitEdit||this.childForm||this.editBoard||this.displayMode||document.hidden||this.cockpitPending)return;
     if(!["admin","parent","child"].includes(this.data._role))return;
-    const old=this.data;this.cockpitPending=true;
-    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab==="today"&&!this.cockpitEdit&&!this.childForm&&!this.editBoard){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();}this.data=result;this.render();}}
+    const old=this.data,activeTab=this.tab;this.cockpitPending=true;
+    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab===activeTab&&!this.cockpitEdit&&!this.childForm&&!this.editBoard){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.tab="today";}this.data=result;this.render();}}
     catch(e){if(this.data===old&&!this.busy){if(e.code==="unauthorized"){this.externalEvents=[];this.externalSources=[];this.data={members:[],tasks:[],events:[]};this.loaded=false;}this.error="Cockpit konnte nicht aktualisiert werden: "+(e.message||String(e));this.render();}}
     finally{this.cockpitPending=false;}
   }
   printSections() {
     return [["events","Termine"],["tasks","Aufgaben"],["school","Schule & Kita"],["work","Dienstplan"],["birthdays","Geburtstage"],["pets","Haustieraufgaben"]];
   }
+  additionalModules() {
+    const d=this.data,manager=["admin","parent"].includes(d._role),child=d._role==="child";
+    if(!manager&&!child)return [];
+    const items=[];
+    const boardUnread=d.board_enabled?this.boardData().unread.length:0;
+    const chatUnread=d.chat_enabled&&d.chat_member_id?Math.max(0,Number(d.chat_unread)||0):0;
+    const push=(id,title,enabled,action,unread=0)=>items.push({id,title,enabled:!!enabled,action,unread});
+    if(manager||(child&&d.board_enabled))push("board","📌 Pinnbrett",d.board_enabled,()=>this.openExtraPage("board"),boardUnread);
+    if(manager||(child&&d.chat_enabled&&d.chat_member_id&&!d._tablet_mode))push("chat","💬 Familienchat",d.chat_enabled,()=>this.openChat(),chatUnread);
+    if(manager||(child&&d.money_enabled&&d.money_member_id&&!d._tablet_mode))push("money","💰 Taschengeld & Sparen",d.money_enabled,()=>this.openMoney());
+    if(manager||(child&&d.pets_enabled&&d._member_id))push("pets","🐾 Haustiermanager",d.pets_enabled,()=>this.openPets());
+    if(manager||(child&&d.documents_enabled&&d._member_id&&!d._tablet_mode))push("documents","📁 Dokumentenmappe",d.documents_enabled,()=>this.openDocuments());
+    const review=d.weekly_review_settings||{};
+    if(manager||(child&&review.enabled&&review.children!==false&&d._member_id))push("review","📊 Wochenrückblick",review.enabled,()=>this.openReview());
+    if(manager)push("templates","📋 Aufgaben-Vorlagen",d.task_templates_enabled,()=>this.openTemplates());
+    const cockpit=this.cockpitConfig();
+    if(manager||(child&&cockpit.enabled&&cockpit.children))push("cockpit","🏡 Familiencockpit",cockpit.enabled,()=>this.openExtraPage("cockpit"));
+    return items;
+  }
+  openExtraPage(tab) {
+    this.editBoard=null;this.boardArchiveOpen=false;this.cockpitEdit=false;this.tab=tab;this.render();
+  }
+  renderMore(page) {
+    const panel=this.el("section","panel");panel.append(this.cardTitle("Weitere Funktionen"));
+    const items=this.additionalModules();
+    for(const [title,enabled] of [["Aktiv",true],["Weitere Module einrichten",false]]){
+      const group=items.filter(item=>item.enabled===enabled);
+      if(!group.length)continue;
+      panel.append(this.el("h3",null,title));
+      const grid=this.el("div","module-menu-grid");
+      for(const module of group){
+        const button=this.button("",module.action,"module-menu-button");
+        button.append(this.el("strong",null,module.title),this.el("span","module-menu-caption",enabled?(module.unread?module.unread+" ungelesen":"Öffnen"):"Einrichten"));
+        grid.append(button);
+      }
+      panel.append(grid);
+    }
+    if(!items.length)panel.append(this.el("p","small","Keine weiteren Funktionen für dieses Profil aktiviert."));
+    if(this.data._role==="child"&&this.data._tablet_mode&&(this.data.chat_enabled||this.data.money_enabled||this.data.documents_enabled)){
+      panel.append(this.el("p","small","Private Nachrichten, Taschengeld und Dokumente sind nur über das persönliche Konto verfügbar."));
+    }
+    page.append(panel);
+  }
+  renderExtraPage(page,kind,child) {
+    const actions=this.el("div","actions");
+    actions.append(this.button("← Weitere Funktionen",()=>this.openExtraPage("more"),"btn secondary"),
+      this.button("🏡 Startseite",()=>this.openExtraPage("today"),"btn secondary"));
+    page.append(actions);
+    if(kind==="board")this.renderBoard(page,child);
+    else if(kind==="cockpit")this.renderCockpit(page,child);
+  }
+
   resetReview() {
     this.reviewEpoch=(this.reviewEpoch||0)+1;this.reviewView=null;this.reviewBusy=false;this.reviewError="";this.reviewOffset=0;
   }
@@ -1984,10 +2043,6 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(card);
   }
   renderToday(page) {
-    this.renderMoneyShortcut(page);this.renderPetShortcut(page);this.renderDocumentShortcut(page);this.renderReviewShortcut(page);
-    this.renderChatShortcut(page);
-    this.renderBoard(page);
-    this.renderCockpit(page);
     const pending=this.data.tasks.filter(t=>!this.completedForAll(t));
     const today=new Date();
     const localDate=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
@@ -2008,37 +2063,6 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       stats.append(c);
     });
     page.append(stats);
-    this.renderBirthdays(page,true);
-    const todaysWork=(this.data.members||[]).filter(m=>m.role==="parent").flatMap(m=>this.workForDate(m.id,today).map(x=>({...x,member_id:m.id})));
-    if(todaysWork.length){
-      const workPeek=this.el("section","panel");workPeek.append(this.cardTitle("💼 Heute im Dienst"));
-      for(const member of (this.data.members||[]).filter(m=>m.role==="parent")){
-        for(const entry of todaysWork.filter(s=>s.member_id===member.id).sort((a,b)=>(a.time||"").localeCompare(b.time||""))){
-          const row=this.el("div","school-entry");row.append(this.el("span",null,"💼"),this.el("span",null,`${member.name}: ${entry.time?entry.time+(entry.end_time?"–"+entry.end_time:"")+" Uhr · ":""}${this.workKindLabel(entry)}`));workPeek.append(row);
-        }
-      }
-      workPeek.append(this.button("💼 Dienstplan öffnen",()=>{this.tab="work";this.render();},"btn secondary"));page.append(workPeek);
-    }
-    const todaysSchool=(this.data.school_plan||[]).filter(s=>s.weekday===(today.getDay()+6)%7 && !this.schoolAbsenceFor(s.member_id,this.isoDate(today)) && (this.data.members||[]).some(m=>m.id===s.member_id&&m.role!=="parent"));
-    if(todaysSchool.length){
-      const schoolPeek=this.el("section","panel");
-      schoolPeek.append(this.cardTitle("🎒 Heute in Schule & Kita"));
-      const byPerson=this.el("div","member-card-grid");
-      for(const m of this.data.members){
-        const entries=todaysSchool.filter(x=>x.member_id===m.id).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
-        if(!entries.length)continue;
-        const group=this.el("section","member-card");
-        const head=this.el("div","member-head");
-        const marker=this.el("span","school-avatar",m.name.slice(0,1).toUpperCase());marker.style.background=m.color;
-        head.append(marker,this.el("strong",null,m.name));group.append(head);
-        for(const e of entries)group.append(this.el("div","school-entry",`${e.icon}  ${e.time?e.time+" Uhr · ":""}${e.title}`));
-        byPerson.append(group);
-      }
-      schoolPeek.append(byPerson);
-      schoolPeek.append(this.button("🎒 Ganze Woche ansehen",()=>{this.tab="school";this.render();},"btn secondary"));
-      page.append(schoolPeek);
-    }
-
     const progress=this.el("section","panel");
     progress.append(this.cardTitle("🧒 Wer hat noch etwas zu tun?"));
     progress.append(this.el("p","small section-note","Es werden nur Familienmitglieder mit offenen Aufgaben angezeigt."));
@@ -2086,6 +2110,38 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     appointments.append(this.button("Kalender öffnen",()=>{this.tab="calendar";this.render();},"btn secondary"));
     focus.append(appointments);
     page.append(focus);
+    this.renderBirthdays(page,true);
+    const todaysWork=(this.data.members||[]).filter(m=>m.role==="parent").flatMap(m=>this.workForDate(m.id,today).map(x=>({...x,member_id:m.id})));
+    if(todaysWork.length){
+      const workPeek=this.el("section","panel");workPeek.append(this.cardTitle("💼 Heute im Dienst"));
+      for(const member of (this.data.members||[]).filter(m=>m.role==="parent")){
+        for(const entry of todaysWork.filter(s=>s.member_id===member.id).sort((a,b)=>(a.time||"").localeCompare(b.time||""))){
+          const row=this.el("div","school-entry");row.append(this.el("span",null,"💼"),this.el("span",null,`${member.name}: ${entry.time?entry.time+(entry.end_time?"–"+entry.end_time:"")+" Uhr · ":""}${this.workKindLabel(entry)}`));workPeek.append(row);
+        }
+      }
+      workPeek.append(this.button("💼 Dienstplan öffnen",()=>{this.tab="work";this.render();},"btn secondary"));page.append(workPeek);
+    }
+    const todaysSchool=(this.data.school_plan||[]).filter(s=>s.weekday===(today.getDay()+6)%7 && !this.schoolAbsenceFor(s.member_id,this.isoDate(today)) && (this.data.members||[]).some(m=>m.id===s.member_id&&m.role!=="parent"));
+    if(todaysSchool.length){
+      const schoolPeek=this.el("section","panel");
+      schoolPeek.append(this.cardTitle("🎒 Heute in Schule & Kita"));
+      const byPerson=this.el("div","member-card-grid");
+      for(const m of this.data.members){
+        const entries=todaysSchool.filter(x=>x.member_id===m.id).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+        if(!entries.length)continue;
+        const group=this.el("section","member-card");
+        const head=this.el("div","member-head");
+        const marker=this.el("span","school-avatar",m.name.slice(0,1).toUpperCase());marker.style.background=m.color;
+        head.append(marker,this.el("strong",null,m.name));group.append(head);
+        for(const e of entries)group.append(this.el("div","school-entry",`${e.icon}  ${e.time?e.time+" Uhr · ":""}${e.title}`));
+        byPerson.append(group);
+      }
+      schoolPeek.append(byPerson);
+      schoolPeek.append(this.button("🎒 Ganze Woche ansehen",()=>{this.tab="school";this.render();},"btn secondary"));
+      page.append(schoolPeek);
+    }
+
+    if(this.cockpitConfig().enabled)this.renderCockpit(page);
   }
   isoDate(d) {return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;}
   addDays(date,n) {const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setDate(d.getDate()+n);return d;}
@@ -3778,7 +3834,6 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     welcome.append(quick);
     if(overdue) welcome.append(this.el("p", "notice", `⏰ Achtung: ${overdue} ${overdue===1?"Aufgabe ist":"Aufgaben sind"} schon überfällig.`));
     page.append(welcome);
-    if(this.tab==="today"){this.renderReviewShortcut(page,true);this.renderDocumentShortcut(page,true);this.renderPetShortcut(page,true);this.renderMoneyShortcut(page,true);this.renderChatShortcut(page,true);this.renderBoard(page,true);this.renderCockpit(page,true);}
     // Place the children's target immediately before the actual selected view.
     // Keeping it after the large welcome card avoids landing on the shortcuts.
     page.append(this.el("div","hub-content-start"));
@@ -3885,7 +3940,9 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       }
       page.append(section);
     }
+    if(this.tab==="today"&&this.cockpitConfig().enabled&&this.cockpitConfig().children)this.renderCockpit(page,true);
   }
+
   renderChallengeBlock(page, editable=false) {
     const progress=this.data._challenge_progress||{enabled:false,goal:30,tasks:0,steps:0,count:0};
     if(!editable && !progress.enabled) return;

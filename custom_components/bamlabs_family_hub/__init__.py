@@ -186,7 +186,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL,
             sidebar_title="Family Hub",
             sidebar_icon="mdi:home-heart",
-            module_url=f"/{DOMAIN}_static/panel.js?v=1.21.0",
+            module_url=f"/{DOMAIN}_static/panel.js?v=1.21.1",
             require_admin=False,
         )
         hub_data["panel_registered"] = True

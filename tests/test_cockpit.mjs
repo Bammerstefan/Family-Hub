@@ -288,3 +288,31 @@ let reviewPayload;p._hass={callWS:async data=>{reviewPayload=data;return {...rev
 await p.reviewCall('weekly_review',{offset:1});assert.equal(reviewPayload.type,'bamlabs_family_hub/weekly_review');assert.equal(reviewPayload.offset,1);assert.equal(p.reviewOffset,1);
 p.data._member_id='other';await p.reviewCall('weekly_review',{offset:0});assert.equal(p.reviewView,null);
 console.log('Weekly review: role-specific view, daily activity, week navigation and stale profile rejection passed.');
+
+// Compact home screen: overview before extra modules; role-aware grouped navigation.
+p.data={...parentData,_role:'admin',members:[],tasks:[],events:[],routines:[],school_plan:[],work_plan:[],work_exceptions:[],
+ board_enabled:true,board_reader_id:'a',board_posts:[{id:'p',title:'Mitteilung',recipient_ids:['a'],read_by:{},expires:'',created_at:'2026-12-28'}],
+ chat_enabled:true,chat_member_id:'a',chat_unread:2,money_enabled:true,pets_enabled:true,documents_enabled:true,
+ weekly_review_settings:{enabled:true,children:true},task_templates_enabled:true,cockpit_settings:{enabled:false}};
+p.tab='today';p.externalEvents=[];p._hass={config:{time_zone:'Europe/Vienna'}};
+page=new Node('main');p.renderToday(page);
+assert.equal(page.children[0].className,'family-overview');
+assert.equal(page.children[1].className,'hero-grid');
+assert(!page.children.some(c=>c.className?.includes('board-panel')||c.className?.includes('cockpit-panel')));
+const modules=p.additionalModules();
+assert.equal(modules.length,8);assert.equal(modules.reduce((n,m)=>n+m.unread,0),3);
+page=new Node('main');p.renderMore(page);assert.equal(page.children.length,1);
+assert(page.children[0].children.some(c=>c.className==='module-menu-grid'));
+modules.find(x=>x.id==='board').action();assert.equal(p.tab,'board');
+page=new Node('main');p.renderExtraPage(page,'board',false);assert(page.children.some(c=>c.className?.includes('board-panel')));
+p.data.cockpit_settings={enabled:true,children:true,cards:{greeting:true,progress:false,overdue:false,appointments:false,birthdays:false,weekly:false,shortcuts:false}};
+p.tab='today';page=new Node('main');p.renderToday(page);
+assert.equal(page.children[0].className,'family-overview');assert(page.children.at(-1).className.includes('cockpit-panel'));
+p.data={...p.data,_role:'child',_member_id:'b',_tablet_mode:true,members:[members[1]],board_posts:[],chat_member_id:null,money_member_id:null};
+const tabletModules=p.additionalModules().map(x=>x.id);
+assert(tabletModules.includes('board')&&tabletModules.includes('pets')&&tabletModules.includes('review'));
+assert(!tabletModules.includes('chat')&&!tabletModules.includes('money')&&!tabletModules.includes('documents')&&!tabletModules.includes('templates'));
+p.data={...p.data,_tablet_mode:false,chat_member_id:'b',money_member_id:'b'};
+const personalModules=p.additionalModules().map(x=>x.id);
+assert(personalModules.includes('chat')&&personalModules.includes('money')&&personalModules.includes('documents'));
+console.log('Compact home: overview first, optional cockpit last, grouped modules, unread count and role-aware access passed.');

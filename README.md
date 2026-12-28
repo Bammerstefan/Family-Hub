@@ -1,3 +1,11 @@
+# Aktuell: BamLabs Family Hub 1.21.1 – kompakte Startseite
+
+- Die Tagesübersicht und offenen Aufgaben stehen wieder direkt oben.
+- Pinnbrett, Nachrichten, Taschengeld, Haustiere, Dokumente, Wochenrückblick, Aufgabenvorlagen und Cockpit sind über **Mehr** erreichbar. Nur berechtigte Profile sehen die jeweiligen Funktionen.
+- Ungelesene Nachrichten und Pinnbrett-Einträge werden am Menüpunkt Mehr angezeigt.
+- Ein ausdrücklich aktiviertes Cockpit bleibt weiter unten auf der Startseite sichtbar.
+- Dieses Update ändert nur die Darstellung und Navigation, nicht die gespeicherten Daten. Bei einer Aktualisierung die bestehende Konfiguration und den Home-Assistant-Speicher beibehalten.
+
 # BamLabs Family Hub v0.3.4 – Versionsabgleich und Aktualisieren
 
 **Dieses Update ersetzt v0.3.3 vollständig.** Familienmitglieder, Aufgaben und Termine bleiben in Home Assistants `.storage` erhalten.
