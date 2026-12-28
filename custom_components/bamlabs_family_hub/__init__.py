@@ -130,7 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = await store.async_load()
     if not isinstance(data, dict):
         data = {}
-    state = {"members": data.get("members", []), "tasks": data.get("tasks", []), "events": data.get("events", []), "external_calendars": data.get("external_calendars", []), "calendar_members": data.get("calendar_members", {}), "child_users": data.get("child_users", {}), "parent_access": data.get("parent_access", {}) if isinstance(data.get("parent_access"), dict) else {}, "tablet_user_id": data.get("tablet_user_id", ""), "rewards": data.get("rewards", []), "pro_savings_goals": data.get("pro_savings_goals", []), "pro_goal_history": data.get("pro_goal_history", []), "pro_goal_requests": data.get("pro_goal_requests", []), "pro_badge_settings": data.get("pro_badge_settings", {}), "pro_badge_awards": data.get("pro_badge_awards", []), "pro_installation_id": data.get("pro_installation_id") or uuid4().hex, "pro_license_token": data.get("pro_license_token", ""), "pro_license_public_key": data.get("pro_license_public_key", ""), "pro_license_checked_at": data.get("pro_license_checked_at", 0), "pro_license_remote_status": data.get("pro_license_remote_status", ""), "pro_license_last_attempt": data.get("pro_license_last_attempt", 0), "point_entries": data.get("point_entries", []), "task_completions": data.get("task_completions", []), "reminder_settings": data.get("reminder_settings", {"enabled": False, "hour": 8, "include_overdue": True}), "reminder_last_sent": data.get("reminder_last_sent", ""), "push_settings": data.get("push_settings", {"enabled": False, "devices": {}}), "push_last_sent": data.get("push_last_sent", {}), "push_sent_at": data.get("push_sent_at", {}), "routines": data.get("routines", []), "routine_checks": data.get("routine_checks", []), "school_plan": data.get("school_plan", []), "school_years": data.get("school_years", []), "school_year_active": data.get("school_year_active", {}), "school_modes": data.get("school_modes", {}), "school_absences": data.get("school_absences", []), "school_holiday_settings": data.get("school_holiday_settings", {}), "school_holiday_cache": data.get("school_holiday_cache", {}), "school_pack_settings": data.get("school_pack_settings", {}), "school_pack_checks": data.get("school_pack_checks", []), "work_plan": data.get("work_plan", []), "work_exceptions": data.get("work_exceptions", []), "work_alert": data.get("work_alert", {"enabled": False, "minutes": 30}), "work_alert_sent": data.get("work_alert_sent", []), "family_lists": data.get("family_lists", []), "display_settings": data.get("display_settings", {"enabled": False, "photos": [], "rotate_seconds": 30}), "family_challenge": data.get("family_challenge", {"enabled": False, "goal": 30}), "family_reward_claims": data.get("family_reward_claims", []), "birthday_settings": data.get("birthday_settings", {"enabled": False, "days_before": 7, "hour": 8}), "birthday_last_sent": data.get("birthday_last_sent", ""), "notification_center": data.get("notification_center", {"quiet_enabled": False, "quiet_start": 21, "quiet_end": 7, "categories": {}}), "extra_alert_sent": data.get("extra_alert_sent", []), "overview_settings": data.get("overview_settings", {"order": ["tasks", "events", "work", "birthdays", "school", "meals"], "hidden": []})}
+    state = {"members": data.get("members", []), "tasks": data.get("tasks", []), "events": data.get("events", []), "external_calendars": data.get("external_calendars", []), "calendar_members": data.get("calendar_members", {}), "child_users": data.get("child_users", {}), "parent_access": data.get("parent_access", {}) if isinstance(data.get("parent_access"), dict) else {}, "tablet_user_id": data.get("tablet_user_id", ""), "rewards": data.get("rewards", []), "pro_savings_goals": data.get("pro_savings_goals", []), "pro_goal_history": data.get("pro_goal_history", []), "pro_goal_requests": data.get("pro_goal_requests", []), "pro_badge_settings": data.get("pro_badge_settings", {}), "pro_badge_awards": data.get("pro_badge_awards", []), "pro_installation_id": data.get("pro_installation_id") or uuid4().hex, "pro_license_token": data.get("pro_license_token", ""), "pro_license_public_key": data.get("pro_license_public_key", ""), "pro_license_checked_at": data.get("pro_license_checked_at", 0), "pro_license_remote_status": data.get("pro_license_remote_status", ""), "pro_license_last_attempt": data.get("pro_license_last_attempt", 0), "point_entries": data.get("point_entries", []), "task_completions": data.get("task_completions", []), "reminder_settings": data.get("reminder_settings", {"enabled": False, "hour": 8, "include_overdue": True}), "reminder_last_sent": data.get("reminder_last_sent", ""), "push_settings": data.get("push_settings", {"enabled": False, "devices": {}}), "push_last_sent": data.get("push_last_sent", {}), "push_sent_at": data.get("push_sent_at", {}), "routines": data.get("routines", []), "routine_checks": data.get("routine_checks", []), "school_plan": data.get("school_plan", []), "school_years": data.get("school_years", []), "school_year_active": data.get("school_year_active", {}), "school_modes": data.get("school_modes", {}), "school_absences": data.get("school_absences", []), "school_holiday_settings": data.get("school_holiday_settings", {}), "school_holiday_cache": data.get("school_holiday_cache", {}), "school_pack_settings": data.get("school_pack_settings", {}), "school_pack_checks": data.get("school_pack_checks", []), "work_plan": data.get("work_plan", []), "work_exceptions": data.get("work_exceptions", []), "work_alert": data.get("work_alert", {"enabled": False, "minutes": 30}), "work_alert_sent": data.get("work_alert_sent", []), "family_lists": data.get("family_lists", []), "display_settings": data.get("display_settings", {"enabled": False, "photos": [], "rotate_seconds": 30}), "family_challenge": data.get("family_challenge", {"enabled": False, "goal": 30}), "family_reward_claims": data.get("family_reward_claims", []), "birthday_settings": data.get("birthday_settings", {"enabled": False, "days_before": 7, "hour": 8}), "birthday_last_sent": data.get("birthday_last_sent", ""), "notification_center": data.get("notification_center", {"quiet_enabled": False, "quiet_start": 21, "quiet_end": 7, "categories": {}}), "extra_alert_sent": data.get("extra_alert_sent", []), "household_enabled": data.get("household_enabled") is True, "learning_enabled": data.get("learning_enabled") is True, "vacation_enabled": data.get("vacation_enabled") is True, "cockpit_settings": _cockpit_settings(data.get("cockpit_settings")), "overview_settings": data.get("overview_settings", {"order": ["tasks", "events", "work", "birthdays", "school", "meals"], "hidden": []})}
     _prune_parent_access(state)
     # Persist the installation identifier immediately, even if the family makes no edits.
     if not data.get("pro_installation_id"):
@@ -181,7 +181,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL,
             sidebar_title="Family Hub",
             sidebar_icon="mdi:home-heart",
-            module_url=f"/{DOMAIN}_static/panel.js?v=1.9.3",
+            module_url=f"/{DOMAIN}_static/panel.js?v=1.13.0",
             require_admin=False,
         )
         hub_data["panel_registered"] = True
@@ -357,6 +357,18 @@ def _require_pro_kids(hub, connection, msg):
     return True
 
 
+_COCKPIT_KEYS = ("greeting", "progress", "overdue", "appointments", "birthdays", "weekly", "shortcuts")
+
+
+def _cockpit_settings(raw):
+    """Normalize stored options; missing values retain safe defaults."""
+    raw = raw if isinstance(raw, dict) else {}
+    flags = raw.get("cards", {})
+    flags = flags if isinstance(flags, dict) else {}
+    return {"enabled": raw.get("enabled") is True, "children": raw.get("children", True) is True,
+            "cards": {key: flags.get(key, True) is True for key in _COCKPIT_KEYS}}
+
+
 def _visible_state(hub, connection):
     """Never give a child's account other people's tasks, events or calendar sources."""
     state = hub["state"]
@@ -370,7 +382,8 @@ def _visible_state(hub, connection):
         return {**{k:v for k,v in state.items() if k not in excluded},
                 **({"_pro_license": _pro_license_status(state)} if admin else {}),
                 "_pro_access": {"kids_pro": _pro_kids_enabled(state)}, "_meal_planner_available": _meal_planner_installed(hub),
-                "_challenge_progress": _challenge_progress(state), "_role": "admin" if admin else "parent"}
+                "_challenge_progress": _challenge_progress(state), "_role": "admin" if admin else "parent",
+                "_member_id": _parent_member(hub, connection), "cockpit_settings": _cockpit_settings(state.get("cockpit_settings"))}
     user = connection.user
     if user and user.is_active and user.id == state.get("tablet_user_id"):
         member_id = _child_member(hub, connection)
@@ -383,9 +396,11 @@ def _visible_state(hub, connection):
     member_id = _child_member(hub, connection)
     if not member_id:
         return None
-    return {"_pro_access": {"kids_pro": _pro_kids_enabled(state)}, "_meal_planner_available": _meal_planner_installed(hub), "_challenge_progress": _challenge_progress(state), "_role": "child", "_tablet_mode": bool(user and user.id == state.get("tablet_user_id")), "_member_id": member_id,
+    return {"_pro_access": {"kids_pro": _pro_kids_enabled(state)}, "_meal_planner_available": _meal_planner_installed(hub), "_challenge_progress": _challenge_progress(state), "_role": "child", "cockpit_settings": _cockpit_settings(state.get("cockpit_settings")), "_tablet_mode": bool(user and user.id == state.get("tablet_user_id")), "_member_id": member_id,
             "members": [m for m in state["members"] if m["id"] == member_id],
-            "tasks": [{**t, "done": _done_for(t, member_id)} for t in state["tasks"] if member_id in t.get("assignees", [])],
+            "vacation_enabled": state.get("vacation_enabled") is True,
+            "learning_enabled": bool(state.get("learning_enabled") and any(m["id"] == member_id and m.get("role") != "parent" for m in state["members"])),
+            "tasks": [{**{k: v for k, v in t.items() if k != "household_rotation"}, "done": _done_for(t, member_id)} for t in state["tasks"] if member_id in t.get("assignees", [])],
             "events": [e for e in state["events"] if member_id in e.get("members", [])],
             "external_calendars": [], "calendar_members": {},
             "rewards": state.get("rewards", []),
@@ -592,6 +607,12 @@ async def ws_member_delete(hass, connection, msg):
         for task in hub["state"]["tasks"]:
             old_completed = _done_members(task)
             task["assignees"] = [i for i in task.get("assignees", []) if i != msg["member_id"]]
+            if task.get("household_rotation"):
+                task["household_rotation"] = [i for i in task["household_rotation"] if i != msg["member_id"]]
+                if not task["assignees"] and not task.get("done") and task["household_rotation"]:
+                    task["assignees"] = [task["household_rotation"][0]]
+                if len(task["household_rotation"]) < 2:
+                    task["household_rotation"] = []
             task["done_members"] = [i for i in task["assignees"] if i in old_completed]
             task["done"] = _all_done(task)
         for event in hub["state"]["events"]:
@@ -617,6 +638,126 @@ async def ws_member_delete(hass, connection, msg):
         connection.send_result(msg["id"], _visible_state(hub, connection))
 
 
+def _household_next_assignees(task, member_ids):
+    """Advance the ordered roster only after the current occurrence is done."""
+    roster = list(dict.fromkeys(task.get("household_rotation", [])))
+    current = next(iter(task.get("assignees", [])), None)
+    if not roster:
+        return list(task.get("assignees", []))
+    start = roster.index(current) + 1 if current in roster else 0
+    for mid in roster[start:] + roster[:start]:
+        if mid in member_ids:
+            return [mid]
+    return []
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/household_settings_save",
+    vol.Required("enabled"): bool,
+})
+@websocket_api.async_response
+async def ws_household_settings_save(hass, connection, msg):
+    hub = hass.data.get(DOMAIN)
+    if not hub or not _family_manager(hub, connection):
+        connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+        return
+    async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
+        hub["state"]["household_enabled"] = msg["enabled"]
+        await hub["store"].async_save(hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
+
+
+_LEARNING_KINDS = ("", "homework", "test", "exam", "study")
+
+
+def _learning_fields(msg, previous, due, repeat):
+    """Validate metadata for school tasks; old clients preserve fields."""
+    previous = previous or {}
+    kind = msg.get("learning_kind", previous.get("learning_kind", ""))
+    if kind not in _LEARNING_KINDS:
+        raise ValueError("Ungültige Lernaufgabenart")
+    if not kind:
+        return {"learning_kind": "", "learning_subject": "", "learning_minutes": 0, "learning_time": ""}
+    subject = _text(msg.get("learning_subject", previous.get("learning_subject", "")), 80)
+    minutes = msg.get("learning_minutes", previous.get("learning_minutes", 0))
+    clock = msg.get("learning_time", previous.get("learning_time", ""))
+    if not due:
+        raise ValueError("Lernaufgaben benötigen ein Datum")
+    if not isinstance(minutes, int) or not 0 <= minutes <= 480:
+        raise ValueError("Lernzeit muss zwischen 0 und 480 Minuten liegen")
+    if clock:
+        try:
+            if len(clock) != 5 or datetime.strptime(clock, "%H:%M").strftime("%H:%M") != clock:
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise ValueError("Ungültige Uhrzeit (HH:MM)") from None
+    if kind != "study" and repeat != "none":
+        raise ValueError("Nur Lernübungen dürfen wiederholt werden")
+    return {"learning_kind": kind, "learning_subject": subject, "learning_minutes": minutes, "learning_time": clock}
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/learning_settings_save",
+    vol.Required("enabled"): bool,
+})
+@websocket_api.async_response
+async def ws_learning_settings_save(hass, connection, msg):
+    hub = hass.data.get(DOMAIN)
+    if not hub or not _family_manager(hub, connection):
+        connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+        return
+    async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
+        hub["state"]["learning_enabled"] = msg["enabled"]
+        await hub["store"].async_save(hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/learning_self_add",
+    vol.Required("title"): str,
+    vol.Optional("description", default=""): str,
+    vol.Required("due"): str,
+    vol.Required("learning_kind"): vol.In(_LEARNING_KINDS[1:]),
+    vol.Required("learning_subject"): str,
+    vol.Optional("learning_minutes", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=480)),
+    vol.Optional("learning_time", default=""): str,
+})
+@websocket_api.async_response
+async def ws_learning_self_add(hass, connection, msg):
+    """Children may record their own school work, never grant themselves points."""
+    hub = hass.data.get(DOMAIN)
+    if not hub:
+        connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+        return
+    async with hub["lock"]:
+        mid = _child_member(hub, connection)
+        state = hub["state"]
+        if not mid or not state.get("learning_enabled") or not any(
+                m["id"] == mid and m.get("role") != "parent" for m in state["members"]):
+            connection.send_error(msg["id"], "unauthorized", "Lernmanager nicht verfügbar")
+            return
+        try:
+            title = _text(msg["title"], 160)
+            due = _optional_date(msg["due"])
+            fields = _learning_fields(msg, None, due, "none")
+            if not fields["learning_kind"]:
+                raise ValueError("Bitte eine Lernaufgabenart auswählen")
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_data", str(err))
+            return
+        state["tasks"].append({"id": uuid4().hex, "title": title, "description": msg.get("description", "").strip()[:1500],
+                               "due": due, "priority": "normal", "assignees": [mid], "repeat": "none",
+                               "repeat_anchor": "", "points": 0, "icon": "📚", "done": False, "done_members": [], **fields})
+        await hub["store"].async_save(state)
+        connection.send_result(msg["id"], _visible_state(hub, connection))
+
+
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/task_save",
     vol.Optional("task_id", default=""): str,
@@ -628,6 +769,14 @@ async def ws_member_delete(hass, connection, msg):
     vol.Optional("repeat", default="none"): vol.In(_TASK_REPEATS),
     vol.Optional("points", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
     vol.Optional("icon", default="✅"): str,
+    vol.Optional("household"): bool,
+    vol.Optional("household_room"): str,
+    vol.Optional("household_minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=480)),
+    vol.Optional("household_rotation"): [str],
+    vol.Optional("learning_kind"): vol.In(_LEARNING_KINDS),
+    vol.Optional("learning_subject"): str,
+    vol.Optional("learning_minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=480)),
+    vol.Optional("learning_time"): str,
 })
 @websocket_api.async_response
 async def ws_task_save(hass, connection, msg):
@@ -649,6 +798,9 @@ async def ws_task_save(hass, connection, msg):
         connection.send_error(msg["id"], "invalid_data", str(err))
         return
     async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
         ids = {m["id"] for m in hub["state"]["members"]}
         if any(i not in ids for i in assignees):
             connection.send_error(msg["id"], "invalid_data", "Unbekanntes Familienmitglied")
@@ -658,7 +810,42 @@ async def ws_task_save(hass, connection, msg):
         if msg["task_id"] and task is None:
             connection.send_error(msg["id"], "not_found", "Aufgabe nicht gefunden")
             return
+        # Existing clients may omit the household metadata: retain it on ordinary edits.
+        is_household = msg.get("household", bool(task and task.get("household")))
+        room = msg.get("household_room", (task or {}).get("household_room", "")).strip()[:60]
+        minutes = msg.get("household_minutes", (task or {}).get("household_minutes", 0))
+        roster = list(dict.fromkeys(msg.get("household_rotation", (task or {}).get("household_rotation", []))))
+        if is_household and not (task and task.get("household")) and not hub["state"].get("household_enabled"):
+            connection.send_error(msg["id"], "invalid_data", "Bitte zuerst den Haushaltsplan aktivieren")
+            return
+        if not is_household:
+            room, minutes, roster = "", 0, []
+        elif roster and not (task and task.get("next_task_id") and "household_rotation" not in msg):
+            if len(roster) < 2 or len(roster) > 30 or any(mid not in ids for mid in roster) or msg["repeat"] == "none":
+                connection.send_error(msg["id"], "invalid_data", "Wechselnde Zuständigkeit benötigt mindestens zwei gültige Personen und eine Wiederholung")
+                return
+            current = next(iter((task or {}).get("assignees", [])), None)
+            assignees = [current if current in roster else roster[0]]
+        household_fields = {"household": is_household, "household_room": room,
+                            "household_minutes": minutes, "household_rotation": roster}
+        try:
+            learning = _learning_fields(msg, task, due, msg["repeat"])
+            if learning["learning_kind"]:
+                if not (task and task.get("learning_kind")) and not hub["state"].get("learning_enabled"):
+                    raise ValueError("Bitte zuerst den Lernmanager aktivieren")
+                if is_household:
+                    raise ValueError("Eine Lernaufgabe kann nicht gleichzeitig eine Hausarbeit sein")
+                children = {m["id"] for m in hub["state"]["members"] if m.get("role") != "parent"}
+                if len(assignees) != 1 or assignees[0] not in children:
+                    raise ValueError("Bitte genau ein Kind für die Lernaufgabe auswählen")
+                if task and _done_members(task) and assignees != task.get("assignees"):
+                    raise ValueError("Erledigte Lernaufgaben können nicht einer anderen Person zugewiesen werden")
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_data", str(err))
+            return
         fields = {"title": title, "description": description, "due": due, "priority": msg["priority"], "assignees": assignees, "repeat": msg["repeat"], "repeat_anchor": due if msg["repeat"] != "none" else "", "points": msg["points"], "icon": icon}
+        fields.update(household_fields)
+        fields.update(learning)
         if task:
             old_done = _done_members(task)
             task.update(fields)
@@ -734,7 +921,10 @@ async def ws_task_toggle(hass, connection, msg):
                 history = hub["state"].setdefault("task_completions", [])
                 history.append({"task_id": task["id"], "member_id": member_id,
                                 "date": now.date().isoformat(), "at": now.isoformat(),
-                                "title": task.get("title", "Aufgabe")[:160]})
+                                "title": task.get("title", "Aufgabe")[:160],
+                                **({k: task.get(k, default) for k, default in
+                                    (("learning_kind", ""), ("learning_subject", ""), ("learning_minutes", 0))}
+                                   if task.get("learning_kind") else {})})
                 hub["state"]["task_completions"] = [e for e in history if e.get("date", "") >= cutoff]
             if assignees:
                 task["done_members"] = [mid for mid in assignees if mid in (_done_members(task) | {member_id})]
@@ -753,6 +943,17 @@ async def ws_task_toggle(hass, connection, msg):
                 if kind != "none" and not task.get("next_task_id"):
                     next_task = {k: task[k] for k in ("title", "description", "priority", "assignees", "repeat", "points")}
                     next_task["assignees"] = list(next_task["assignees"])
+                    if task.get("household"):
+                        next_task.update({k: task.get(k, default) for k, default in
+                                          (("household", True), ("household_room", ""), ("household_minutes", 0))})
+                        member_ids = {m["id"] for m in hub["state"]["members"]}
+                        next_task["assignees"] = _household_next_assignees(task, member_ids)
+                        roster = [mid for mid in task.get("household_rotation", []) if mid in member_ids]
+                        next_task["household_rotation"] = roster if len(roster) > 1 else []
+                    if task.get("learning_kind"):
+                        next_task.update({k: task.get(k, default) for k, default in
+                                          (("learning_kind", ""), ("learning_subject", ""),
+                                           ("learning_minutes", 0), ("learning_time", ""))})
                     next_task["icon"] = task.get("icon", "✅")
                     next_task["repeat_anchor"] = task.get("repeat_anchor") or task["due"]
                     next_task["due"] = _next_task_due(task, dt_util.now().date())
@@ -1181,6 +1382,66 @@ def _event_time(value, all_day=False):
         raise ValueError("Ungültiges Datum oder ungültige Uhrzeit") from err
 
 
+_VACATION_KINDS = ("", "trip", "outing", "leave")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/vacation_settings_save",
+    vol.Required("enabled"): bool,
+})
+@websocket_api.async_response
+async def ws_vacation_settings_save(hass, connection, msg):
+    hub = hass.data.get(DOMAIN)
+    if not hub or not _family_manager(hub, connection):
+        connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+        return
+    async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
+        hub["state"]["vacation_enabled"] = msg["enabled"]
+        await hub["store"].async_save(hub["state"])
+        connection.send_result(msg["id"], _visible_state(hub, connection))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/vacation_checklist_create",
+    vol.Required("event_id"): str,
+})
+@websocket_api.async_response
+async def ws_vacation_checklist_create(hass, connection, msg):
+    """Create one editable standalone family list per trip, not a duplicate on retry."""
+    hub = hass.data.get(DOMAIN)
+    if not hub or not _family_manager(hub, connection):
+        connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+        return
+    async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
+        state = hub["state"]
+        event = next((e for e in state["events"] if e["id"] == msg["event_id"]), None)
+        if not state.get("vacation_enabled") or not event or event.get("vacation_kind") not in ("trip", "outing"):
+            connection.send_error(msg["id"], "invalid_data", "Bitte einen aktiven Familienurlaub oder Ausflug auswählen")
+            return
+        lists = state.setdefault("family_lists", [])
+        if any(l["id"] == event.get("vacation_list_id") for l in lists):
+            connection.send_result(msg["id"], _visible_state(hub, connection))
+            return
+        titles = (["Ausweise / Reisedokumente prüfen", "Kleidung", "Waschzeug", "Persönliche Medikamente",
+                   "Ladegeräte", "Buchungsunterlagen", "Getränke für die Fahrt", "Haustierbetreuung klären"]
+                  if event["vacation_kind"] == "trip" else
+                  ["Getränke", "Jause", "Passende Kleidung", "Sonnenschutz / Regenjacke", "Eintritt / Tickets prüfen", "Rucksack"])
+        list_id = uuid4().hex
+        name = ("Packliste: " if event["vacation_kind"] == "trip" else "Ausflug: ") + event["title"]
+        lists.append({"id": list_id, "title": name[:80], "list_type": "packing", "icon": "🧳",
+                      "member_ids": list(event.get("members", [])),
+                      "items": [{"id": uuid4().hex, "title": t, "icon": "✅", "done": False} for t in titles]})
+        event["vacation_list_id"] = list_id
+        await hub["store"].async_save(state)
+        connection.send_result(msg["id"], _visible_state(hub, connection))
+
+
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/event_save",
     vol.Optional("event_id", default=""): str,
@@ -1191,6 +1452,8 @@ def _event_time(value, all_day=False):
     vol.Required("all_day"): bool,
     vol.Required("repeat"): vol.In(["none", "daily", "weekly", "monthly", "yearly"]),
     vol.Required("members"): [str],
+    vol.Optional("vacation_kind"): vol.In(_VACATION_KINDS),
+    vol.Optional("vacation_place"): str,
 })
 @websocket_api.async_response
 async def ws_event_save(hass, connection, msg):
@@ -1215,6 +1478,9 @@ async def ws_event_save(hass, connection, msg):
         connection.send_error(msg["id"], "invalid_data", str(err))
         return
     async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
         member_ids = {m["id"] for m in hub["state"]["members"]}
         if any(m not in member_ids for m in members):
             connection.send_error(msg["id"], "invalid_data", "Unbekanntes Familienmitglied")
@@ -1224,8 +1490,25 @@ async def ws_event_save(hass, connection, msg):
         if msg["event_id"] and event is None:
             connection.send_error(msg["id"], "not_found", "Termin nicht gefunden")
             return
+        vacation_kind = msg.get("vacation_kind", (event or {}).get("vacation_kind", ""))
+        vacation_place = msg.get("vacation_place", (event or {}).get("vacation_place", "")).strip()[:100]
+        if vacation_kind:
+            if not (event and event.get("vacation_kind")) and not hub["state"].get("vacation_enabled"):
+                connection.send_error(msg["id"], "invalid_data", "Bitte zuerst den Urlaubsmanager aktivieren")
+                return
+            if (vacation_kind not in _VACATION_KINDS or not all_day or msg["repeat"] != "none"
+                    or not members or (date.fromisoformat(end) - date.fromisoformat(start)).days > 365):
+                connection.send_error(msg["id"], "invalid_data", "Urlaub benötigt Personen, ganztägige Daten und höchstens 366 Tage ohne Wiederholung")
+                return
+            parents = {m["id"] for m in hub["state"]["members"] if m.get("role") == "parent"}
+            if vacation_kind == "leave" and not set(members).issubset(parents):
+                connection.send_error(msg["id"], "invalid_data", "Elternurlaub darf nur Eltern zugeordnet werden")
+                return
+        else:
+            vacation_place = ""
         fields = {"title": title, "description": description.strip(), "start": start,
-                  "end": end, "all_day": all_day, "repeat": msg["repeat"], "members": members}
+                  "end": end, "all_day": all_day, "repeat": msg["repeat"], "members": members,
+                  "vacation_kind": vacation_kind, "vacation_place": vacation_place}
         if event:
             event.update(fields)
         else:
@@ -1242,6 +1525,9 @@ async def ws_event_delete(hass, connection, msg):
         connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
         return
     async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Keine Berechtigung")
+            return
         events = hub["state"]["events"]
         if not any(e["id"] == msg["event_id"] for e in events):
             connection.send_error(msg["id"], "not_found", "Termin nicht gefunden")
@@ -1595,7 +1881,8 @@ async def _send_task_reminder(hass, force=False):
         for task in sorted(pending, key=lambda item: item["due"])[:20]:
             assigned = ", ".join(member_names.get(mid, "Familienmitglied") for mid in task.get("assignees", []) if not _done_for(task, mid)) or "Nicht zugeordnet"
             tag = "Überfällig" if task["due"] < today else "Heute"
-            lines.append(f"- **{tag}:** {task.get('title', 'Aufgabe')[:160]} ({assigned})")
+            planned = f" · {task['learning_time']} Uhr" if task.get("learning_kind") and task.get("learning_time") else ""
+            lines.append(f"- **{tag}:** {task.get('title', 'Aufgabe')[:160]}{planned} ({assigned})")
         if len(pending) > 20:
             lines.append(f"- … und {len(pending)-20} weitere Aufgaben")
         if force:
@@ -1718,7 +2005,8 @@ async def _send_mobile_reminders(hass, *, test_member=None, test_target=None):
         if test_member is not None:
             message = f"Hallo {member['name']}! ✅ Die Handy-Testnachricht vom Family Hub funktioniert."
         else:
-            names = [t.get("title", "Aufgabe")[:70] for t in sorted(pending, key=lambda t: t["due"])[:5]]
+            names = [t.get("title", "Aufgabe")[:70] + (f" ({t['learning_time']} Uhr)" if t.get("learning_kind") and t.get("learning_time") else "")
+                     for t in sorted(pending, key=lambda t: t["due"])[:5]]
             message = f"Hallo {member['name']}! Du hast {len(pending)} offene Aufgaben für heute oder früher: " + "; ".join(names)
             if len(pending) > 5:
                 message += f" (+{len(pending)-5} weitere)"
@@ -1876,7 +2164,7 @@ async def ws_version(hass, connection, msg):
 
 
 # Routines are independent from task rewards: completing a routine never credits points.
-_ROUTINE_ICONS = {"🌞", "🌙", "🪥", "👕", "🥣", "🎒", "🛏️", "🧸", "📚", "🧼", "🍽️", "🐶", "⭐", "💧", "🧹", "🚿", "🚲", "🎨", "🌈", "✅", "🏠", "🎵"}
+_ROUTINE_ICONS = {"🌞", "🌙", "🪥", "👕", "🥣", "🎒", "🛏️", "🧸", "📚", "🧼", "🍽️", "🐶", "⭐", "💧", "🧹", "🚿", "🚲", "🎨", "🌈", "✅", "🏠", "🎵", "🧽", "🗑️"}
 
 
 def _routine_icon(value):
@@ -2468,6 +2756,11 @@ def _work_for_date(state, member_id, day):
     overrides = [x for x in state.get("work_exceptions", []) if x.get("member_id") == member_id and x.get("date") == day.isoformat()]
     if overrides:
         return sorted(overrides, key=lambda x: x.get("time", ""))
+    leave = next((e for e in state.get("events", []) if e.get("vacation_kind") == "leave"
+                  and member_id in e.get("members", []) and e["start"] <= day.isoformat() <= e["end"]), None)
+    if leave:
+        return [{"member_id": member_id, "kind": "vacation", "title": "Urlaub", "time": "", "end_time": "",
+                 "vacation_event_id": leave["id"]}]
     weekday = day.weekday()
     return sorted((x for x in state.get("work_plan", []) if x.get("member_id") == member_id and x.get("weekday") == weekday), key=lambda x: x.get("time", ""))
 
@@ -2709,6 +3002,11 @@ async def ws_list_item_toggle(hass, connection, msg):
         connection.send_error(msg["id"], "unauthorized", "Kein Zugriff")
         return
     async with hub["lock"]:
+        admin = _family_manager(hub, connection)
+        member = _child_member(hub, connection) if not admin else None
+        if not admin and not member:
+            connection.send_error(msg["id"], "unauthorized", "Kein Zugriff")
+            return
         entry = next((e for e in hub["state"].setdefault("family_lists", []) if e.get("id") == msg["list_id"]), None)
         if not entry or (not admin and not _list_visible_to_member(entry, member)):
             connection.send_error(msg["id"], "unauthorized", "Liste nicht freigegeben")
@@ -3077,6 +3375,31 @@ _OVERVIEW_KEYS = ("tasks", "events", "work", "birthdays", "school", "meals")
 
 
 @websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/cockpit_settings_save",
+    vol.Required("enabled"): bool,
+    vol.Required("children"): bool,
+    vol.Required("cards"): {str: bool},
+})
+@websocket_api.async_response
+async def ws_cockpit_settings_save(hass, connection, msg):
+    """Only administrators and explicitly authorized parents may change shared cockpit settings."""
+    hub = hass.data.get(DOMAIN)
+    if not hub or not _family_manager(hub, connection):
+        connection.send_error(msg["id"], "unauthorized", "Nur Eltern mit Freigabe dürfen das Familiencockpit einstellen")
+        return
+    if set(msg["cards"]) != set(_COCKPIT_KEYS):
+        connection.send_error(msg["id"], "invalid_settings", "Ungültige Cockpit-Kacheln")
+        return
+    async with hub["lock"]:
+        if not _family_manager(hub, connection):
+            connection.send_error(msg["id"], "unauthorized", "Elternfreigabe widerrufen")
+            return
+        hub["state"]["cockpit_settings"] = _cockpit_settings(msg)
+        await hub["store"].async_save(hub["state"])
+    connection.send_result(msg["id"], _visible_state(hub, connection))
+
+
+@websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/overview_settings_save",
     vol.Required("order"): [str],
     vol.Required("hidden"): [str],
@@ -3321,12 +3644,12 @@ def _register_commands_once(hass: HomeAssistant) -> None:
     if hub_data.get("commands_registered"):
         return
     for command in (
-        ws_version, ws_pro_license_info, ws_pro_license_activate, ws_pro_license_refresh, ws_pro_license_clear, ws_backup_export, ws_system_check, ws_overview_settings_save, ws_notification_center_save, ws_birthday_settings_save, ws_reminder_settings_save, ws_reminder_test, ws_push_diagnose, ws_push_devices, ws_push_settings_save, ws_push_test, ws_state, ws_member_save, ws_member_delete,
-        ws_task_save, ws_task_toggle, ws_task_delete,
+        ws_version, ws_pro_license_info, ws_pro_license_activate, ws_pro_license_refresh, ws_pro_license_clear, ws_backup_export, ws_system_check, ws_cockpit_settings_save, ws_overview_settings_save, ws_notification_center_save, ws_birthday_settings_save, ws_reminder_settings_save, ws_reminder_test, ws_push_diagnose, ws_push_devices, ws_push_settings_save, ws_push_test, ws_state, ws_member_save, ws_member_delete,
+        ws_household_settings_save, ws_learning_settings_save, ws_learning_self_add, ws_task_save, ws_task_toggle, ws_task_delete,
         ws_routine_save, ws_routine_delete, ws_routine_toggle, ws_school_mode_save, ws_school_year_start, ws_school_year_restore, ws_school_save, ws_school_delete, ws_school_absence_save, ws_school_absence_delete, ws_school_holiday_save, ws_school_holiday_refresh, ws_school_pack_config_save, ws_school_pack_toggle, ws_work_save, ws_work_delete, ws_work_exception_save, ws_work_exception_delete, ws_work_alert_save,
         ws_list_save, ws_list_item_add, ws_list_item_toggle, ws_list_item_delete, ws_list_reset, ws_list_delete,
         ws_reward_save, ws_reward_delete, ws_reward_redeem, ws_points_adjust, ws_pro_goal_save, ws_pro_goal_delete, ws_pro_goal_deposit, ws_pro_goal_request, ws_pro_goal_request_decide, ws_pro_goal_complete, ws_pro_badge_settings_save,
-        ws_event_save, ws_event_delete,
+        ws_vacation_settings_save, ws_vacation_checklist_create, ws_event_save, ws_event_delete,
         ws_calendar_sources, ws_calendar_select, ws_calendar_member_assign, ws_calendar_events,
         ws_child_accounts, ws_child_assign, ws_parent_access_save, ws_child_qr, ws_tablet_enter, ws_tablet_select, ws_tablet_settings_save, ws_display_settings_save,
         ws_child_task_create, ws_child_event_create, ws_challenge_settings_save, ws_family_reward_claim, ws_meal_week,

@@ -1,5 +1,5 @@
 /* BamLabs Family Hub — no external libraries, local Home Assistant storage. */
-const FAMILY_HUB_UI_VERSION = "1.9.3";
+const FAMILY_HUB_UI_VERSION = "1.13.0";
 class BamLabsFamilyHubPanel extends HTMLElement {
   constructor() {
     super();
@@ -20,6 +20,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.weekAnchor = new Date();
     this.weekMemberFilter = "";
     this.editEvent = null;
+    this.editVacation = null;
+    this.vacationYear = null;
     this.tab = "today";
     this._lastRenderedTab = null;
     this.mealWeekAnchor = new Date();
@@ -31,6 +33,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.error = "";
     this.editMember = null;
     this.editTask = null;
+    this.editLearning = null;
+    this.learningFilter = "";
     this.editRoutine = null;
     this.editSchool = null;
     this.schoolNewFor = null;
@@ -96,7 +100,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     }
     if (!this._syncInterval) {
       this._syncInterval = setInterval(() => {
-        if (this.isConnected && this.loaded && this._hass) this.refreshExternalEvents(true);
+        if (this.isConnected && this.loaded && this._hass && !this.cockpitEdit){this.refreshExternalEvents(true);this.refreshCockpit();}
       }, 5 * 60 * 1000);
     }
   }
@@ -115,6 +119,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.busy = true;
     try {
       this.data = await this._hass.callWS({type:"bamlabs_family_hub/tablet_enter"});
+      this.editLearning=null;this.learningFilter="";this.editVacation=null;
       this.tab = "today";
       this.mealWeekData = null;
       this.loaded = true;
@@ -151,12 +156,14 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     try {
       this.data = await this._hass.callWS({type:`bamlabs_family_hub/${type}`, ...payload});
       this.error = "";
-      const saveLabels={points_adjust:"Punktestand",display_settings_save:"Bildschirmmodus",calendar_select:"Kalenderauswahl",calendar_member_assign:"Kalenderzuordnung",reminder_settings_save:"Erinnerungseinstellungen",push_settings_save:"Handy-Einstellungen",member_save:"Familienmitglied",task_save:"Aufgabe",routine_save:"Tagesablauf",school_save:"Wochenplan-Eintrag",school_mode_save:"Plantyp",school_absence_save:"Ferien / Abwesenheit",school_pack_config_save:"Schultaschen-Packliste",work_save:"Dienstplan",list_save:"Liste",list_item_add:"Listeneintrag",list_reset:"Liste",tablet_settings_save:"Tablet-Zugang",challenge_settings_save:"Familien-Challenge",family_reward_claim:"Familienbelohnung",event_save:"Termin",reward_save:"Belohnung",pro_goal_save:"PRO-Sparziel",pro_goal_deposit:"Sterne zurückgelegt",pro_goal_complete:"Wunsch abgeschlossen",pro_goal_request:"Sparwunsch angefragt",pro_goal_request_decide:"Sparwunsch bearbeitet",pro_badge_settings_save:"Abzeichen-Einstellung"};
+      const saveLabels={vacation_settings_save:"Urlaubsmanager",vacation_checklist_create:"Reisecheckliste",learning_settings_save:"Lernmanager",learning_self_add:"Lernaufgabe",household_settings_save:"Haushaltsplan",cockpit_settings_save:"Familiencockpit",points_adjust:"Punktestand",display_settings_save:"Bildschirmmodus",calendar_select:"Kalenderauswahl",calendar_member_assign:"Kalenderzuordnung",reminder_settings_save:"Erinnerungseinstellungen",push_settings_save:"Handy-Einstellungen",member_save:"Familienmitglied",task_save:"Aufgabe",routine_save:"Tagesablauf",school_save:"Wochenplan-Eintrag",school_mode_save:"Plantyp",school_absence_save:"Ferien / Abwesenheit",school_pack_config_save:"Schultaschen-Packliste",work_save:"Dienstplan",list_save:"Liste",list_item_add:"Listeneintrag",list_reset:"Liste",tablet_settings_save:"Tablet-Zugang",challenge_settings_save:"Familien-Challenge",family_reward_claim:"Familienbelohnung",event_save:"Termin",reward_save:"Belohnung",pro_goal_save:"PRO-Sparziel",pro_goal_deposit:"Sterne zurückgelegt",pro_goal_complete:"Wunsch abgeschlossen",pro_goal_request:"Sparwunsch angefragt",pro_goal_request_decide:"Sparwunsch bearbeitet",pro_badge_settings_save:"Abzeichen-Einstellung"};
       this.savedNotice = saveLabels[type] ? `✅ ${saveLabels[type]} erfolgreich gespeichert.` : "";
       if(type === "tablet_settings_save" && this.childAccounts) this.childAccounts.tablet_user_id=payload.user_id;
       this.editMember = null;
       this.editTask = null;
+      if(["task_save","learning_self_add","learning_settings_save"].includes(type))this.editLearning=null;
       this.editEvent = null;
+      if(["event_save","vacation_settings_save"].includes(type))this.editVacation=null;
       if (type === "list_save") this.editList = null;
     } catch(e) { this.error = e.message || String(e); this.savedNotice = ""; }
     finally { this.busy = false; this.render(); }
@@ -213,6 +220,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.externalLastAttempt = Date.now();
     try {
       const result = await this._hass.callWS({type:"bamlabs_family_hub/calendar_events", start:from, end:to});
+      if(!["admin","parent"].includes(this.data._role))return;
       this.externalEvents = result.events || []; this.externalRange = range;
       this.externalLastSync = new Date();
       this.externalError = "";
@@ -308,6 +316,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       .family-stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:18px}.family-stats-person{border:1px solid var(--divider-color,#dfe5ee);border-left:6px solid var(--family-person-color,#6688bb);background:var(--card-background-color,#fff);border-radius:17px;padding:15px;min-width:0}.family-stats-name{font-size:20px;font-weight:850;margin-bottom:12px}.family-stats-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.family-stats-number{background:var(--secondary-background-color,#f4f7fa);border-radius:12px;padding:11px 7px;display:flex;flex-direction:column;text-align:center;gap:5px;min-width:0}.family-stats-number strong{font-size:19px}.family-stats-number .small{font-size:11px}.family-challenge-count{font-size:19px;font-weight:850;margin:14px 0}.family-progress-track{height:23px;border-radius:99px;background:var(--secondary-background-color,#e5e9ef);overflow:hidden;border:1px solid var(--divider-color,#dfe5ee)}.family-progress-fill{height:100%;background:linear-gradient(90deg,#19ab9b,#81cd6e);transition:width .2s}.family-challenge-finish{font-weight:850;font-size:20px;padding:18px;border-radius:15px;background:var(--secondary-background-color,#f1f7f0);margin:14px 0}.family-reward-card{border:2px solid var(--divider-color,#dfe5ee);border-radius:16px;padding:16px;margin-top:15px;background:var(--secondary-background-color,#f3f7fb);display:grid;gap:8px}.family-reward-title{font-size:19px;font-weight:800;overflow-wrap:anywhere}.family-reward-card .btn{justify-self:start}.family-challenge-form{display:grid;gap:12px;margin-top:18px;max-width:490px}.family-challenge-toggle{display:flex;align-items:center;gap:12px;cursor:pointer;font-weight:750}.family-challenge-toggle input{width:23px;height:23px}@media(max-width:700px){.family-stats-grid{grid-template-columns:1fr}.family-stats-number strong{font-size:16px}}
       .kid-success-hero{border-top:6px solid var(--success-color,#3b82f6)}.kid-success-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}.kid-success-stat{border:1px solid var(--divider-color,#dfe5ee);background:var(--secondary-background-color,#f4f7fa);border-radius:18px;padding:18px 10px;display:flex;align-items:center;flex-direction:column;gap:8px;text-align:center}.kid-success-symbol{font-size:34px}.kid-success-number{font-size:30px}.kid-success-label{font-size:13px;font-weight:700}.kid-success-message{padding:14px;background:var(--secondary-background-color,#f4f7fa);border-radius:14px;font-weight:750;font-size:17px;margin-bottom:20px}.kid-success-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-bottom:18px}.kid-success-day{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 3px;border-radius:13px;background:var(--secondary-background-color,#f4f7fa);text-align:center}.kid-success-day.is-today{outline:2px solid var(--success-color,#3b82f6)}.kid-success-dayname{font-size:14px;font-weight:800}.kid-success-dayicon{font-size:26px}.kid-success-daycount{font-size:11px;color:var(--secondary-text-color,#697386)}@media(max-width:650px){.kid-success-stats{grid-template-columns:1fr}.kid-success-days{grid-template-columns:repeat(4,minmax(0,1fr))}}
       @media(max-width:950px){.kid-week-days{grid-template-columns:1fr}.hero-grid,.big-link-grid,.kid-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.member-card-grid,.focus-grid{grid-template-columns:1fr}}@media(max-width:850px){.week-days{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:450px){.week-days{grid-template-columns:1fr}}@media(max-width:650px){.page{padding:14px 12px 40px}.grid{grid-template-columns:1fr 1fr}.formgrid{grid-template-columns:1fr}.item{align-items:flex-start}.actions{gap:5px}.btn{padding:9px 10px}.brand{font-size:22px}.calday{min-height:77px;padding:4px}.calentry{font-size:10px;padding:3px}.daynum{font-size:12px}.child-stats{gap:5px}.child-stat{padding:10px 3px}.child-stat-number{font-size:18px}.child-action{width:100%}.child-task{min-height:66px}.hero-grid,.big-link-grid,.kid-quick-grid{grid-template-columns:1fr}.member-card-grid,.focus-grid{grid-template-columns:1fr}.kid-big-title{font-size:24px}}`;
+    style.textContent += `.cockpit-panel{margin-bottom:18px;border-top:4px solid var(--primary-color,#168cba)}.cockpit-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}.cockpit-greeting{margin:12px 0 4px;overflow-wrap:anywhere}.cockpit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;margin-top:12px;align-items:stretch}.cockpit-card{min-width:0;padding:16px;border:1px solid var(--divider-color,#dce2ea);border-radius:16px;background:var(--card-background-color,#fff);display:flex;flex-direction:column;gap:9px;overflow-wrap:anywhere}.cockpit-card h3{margin:0;font-size:17px}.cockpit-card p{margin:0}.cockpit-score{font-size:21px;line-height:1.35}.cockpit-entry{padding:9px;background:var(--secondary-background-color,#edf1f7);border-radius:9px;overflow-wrap:anywhere}.cockpit-person{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--divider-color,#ddd);flex-wrap:wrap}.cockpit-avatar{font-size:24px}.cockpit-person-body{flex:1;min-width:110px;display:grid;gap:5px}.cockpit-track{height:9px;overflow:hidden;border-radius:20px;background:var(--secondary-background-color,#e4e9ef)}.cockpit-fill{height:100%;border-radius:20px}.cockpit-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px;margin:12px 0}.cockpit-check{display:flex;align-items:center;gap:8px;min-height:44px}.cockpit-check input{width:22px;height:22px;flex:none}.cockpit-options>.btn{min-height:44px}.cockpit-card .btn{min-height:44px}.cockpit-panel .field select{max-width:100%}@media(max-width:500px){.cockpit-card{padding:13px}.cockpit-score{font-size:18px}.cockpit-grid{grid-template-columns:1fr}.cockpit-person>.btn{min-height:42px}}`;
     style.textContent += `.overview-title{font-size:23px;font-weight:850;margin:0 0 5px}.overview-sub{margin:0 0 14px;color:var(--secondary-text-color,#697386);font-size:14px}.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:18px}.overview-tile{display:grid;align-content:start;gap:9px;min-width:0;padding:16px;border-radius:17px;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#dfe5ee);border-left:5px solid #5b8cef;text-align:left;color:var(--primary-text-color,#192238);min-height:118px}.overview-tile:hover{box-shadow:0 5px 20px #00000012}.overview-tile:focus-visible{outline:3px solid var(--primary-color,#1464db);outline-offset:2px}.overview-tile strong{font-size:16px}.overview-tile .overview-line{font-size:14px;line-height:1.45;overflow-wrap:anywhere}.overview-tile .overview-note{font-size:12px;color:var(--secondary-text-color,#697386)}@media(min-width:1000px){.overview-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:520px){.overview-grid{grid-template-columns:minmax(0,1fr)}.overview-tile{min-height:auto;padding:14px}}`;
     style.textContent += `.school-year-archive{margin:12px 0;padding:12px;border:1px solid var(--divider-color,#cbd5e1);border-radius:12px}.school-year-archive summary{cursor:pointer;font-weight:700;line-height:1.6}.school-year-archive .actions{align-items:end;flex-wrap:wrap}.school-year-archive .actions .field{min-width:180px;flex:1}.school-year-archive .item{min-width:0;flex-wrap:wrap}`;
     style.textContent += `.birthday-row{display:flex;align-items:center;gap:12px;padding:12px;margin:10px 0;border-left:5px solid #9e81d4;background:var(--secondary-background-color,#f1f5fb);border-radius:12px;min-width:0}.birthday-avatar{font-size:29px;flex-shrink:0}.birthday-countdown{font-size:14px;white-space:nowrap}.birthday-panel{margin-top:14px}@media(max-width:390px){.birthday-row{gap:7px;padding:9px}.birthday-countdown{font-size:12px}}`;
@@ -364,7 +373,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(this.data._meal_planner_available) tabs.push(["meals","🍽️ Unser Essen"]);
     if(this.data._role==="parent"){const i=tabs.findIndex(t=>t[0]==="settings");if(i>=0)tabs.splice(i,1);if(this.tab==="settings")this.tab="today";}
     tabs.forEach(([id,label])=>{
-      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editEvent=null;this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id?"selected":""}`));
+      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id?"selected":""}`));
     });page.append(nav);
     if(this.savedNotice) page.append(this.el("div","save-success",this.savedNotice));
     if(this.error) page.append(this.el("div","notice",`Hinweis: ${this.error}`));
@@ -409,6 +418,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.busy=true;
     try {
       this.data=await this._hass.callWS({type:"bamlabs_family_hub/tablet_select", member_id:memberId});
+      this.editLearning=null;this.learningFilter="";this.editVacation=null;
       this.tab="today";
       this.error="";
       this.savedNotice="";
@@ -651,7 +661,152 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     }else section.append(grid);
     page.append(section);
   }
+  cockpitConfig() {
+    const saved=this.data.cockpit_settings||{},keys=["greeting","progress","overdue","appointments","birthdays","weekly","shortcuts"];
+    return {enabled:saved.enabled===true,children:saved.children!==false,cards:Object.fromEntries(keys.map(k=>[k,saved.cards?.[k]!==false]))};
+  }
+  cockpitDate(now=new Date()) {
+    // Match HA's local task-completion dates even on a phone in another timezone.
+    try {
+      const parts=new Intl.DateTimeFormat("en-CA",{timeZone:this._hass?.config?.time_zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"}).formatToParts(now);
+      const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+      return {day:new Date(Number(p.year),Number(p.month)-1,Number(p.day),12),hour:Number(p.hour)};
+    }catch(e){return {day:now,hour:now.getHours()};}
+  }
+  cockpitData(now=new Date(),selected="") {
+    const {day,hour}=this.cockpitDate(now),iso=this.isoDate(day),child=this.data._role==="child";
+    const members=(this.data.members||[]).filter(m=>!child||m.id===this.data._member_id);
+    const focus=child?this.data._member_id:(members.some(m=>m.id===selected)?selected:"");
+    const scoped=members.filter(m=>!focus||m.id===focus);
+    const ids=new Set(scoped.map(m=>m.id));
+    const tasks=(this.data.tasks||[]).filter(t=>!child||!!focus&&(t.assignees||[]).includes(focus)),history=this.data.task_completions||[];
+    const doneToday=new Set(history.filter(e=>e.date===iso).map(e=>JSON.stringify([e.task_id,e.member_id])));
+    const perPerson=members.map(m=>{
+      const assigned=tasks.filter(t=>(t.assignees||[]).includes(m.id));
+      const done=t=>child?!!t.done:this.completedFor(t,m.id);
+      // Today's due tasks, carried-over open tasks, and retained tasks completed today.
+      // An undated or future task completed today also counts; future open tasks do not.
+      const tracked=assigned.filter(t=>t.due===iso||(!done(t)&&t.due&&t.due<iso)||(done(t)&&doneToday.has(JSON.stringify([t.id,m.id]))));
+      const completed=tracked.filter(done).length;
+      return {member:m,total:tracked.length,done:completed,open:tracked.length-completed,
+              pct:tracked.length?Math.round(completed/tracked.length*100):null};
+    });
+    const sum=perPerson.filter(r=>ids.has(r.member.id)).reduce((a,r)=>({total:a.total+r.total,done:a.done+r.done,open:a.open+r.open}),{total:0,done:0,open:0});
+    const overdue=tasks.filter(t=>t.due&&t.due<iso&&(focus?(t.assignees||[]).includes(focus)&&!(child?t.done:this.completedFor(t,focus)):!this.completedForAll(t)))
+      .sort((a,b)=>a.due.localeCompare(b.due));
+    const until=this.isoDate(this.addDays(day,6));
+    // Only stored Family Hub appointments; never imply unsynchronized external data is complete.
+    const appointments=(this.cockpitConfig().cards.appointments?this.occurrences(iso,until):[]).filter(o=>!o.event.external&&(child?!!focus&&(o.event.members||[]).includes(focus):!focus||(o.event.members||[]).includes(focus)))
+      .sort((a,b)=>a.start.localeCompare(b.start)||(a.time||"").localeCompare(b.time||""));
+    const birthdays=scoped.map(member=>({member,next:this.birthdayDays(member,day)})).filter(r=>r.next!==null).sort((a,b)=>a.next.days-b.next.days);
+    const monday=this.monday(day),from=this.isoDate(monday),prior=this.isoDate(this.addDays(monday,-7)),prevEnd=this.isoDate(this.addDays(monday,-1));
+    const count=(arr,a,b)=>arr.filter(e=>ids.has(e.member_id)&&e.date>=a&&e.date<=b).length;
+    const week=(a,b)=>({from:a,to:b,tasks:count(history,a,b),steps:count(this.data.routine_checks||[],a,b)});
+    return {day,hour,iso,focus,scoped,perPerson,sum,overdue,appointments,birthdays,until,week:week(from,iso),previous:week(prior,prevEnd)};
+  }
+  cockpitJump(tab,member="") {
+    if(tab==="tasks"&&this.data._role!=="child")this.taskFilter=member;
+    this.tab=tab;this.render();
+    if(tab==="calendar"&&this.data._role!=="child")this.refreshExternalEvents();
+  }
+  renderCockpit(page,child=false) {
+    const cfg=this.cockpitConfig();
+    if(child&&(!cfg.enabled||!cfg.children))return;
+    if(!child&&!["admin","parent"].includes(this.data._role))return;
+    const panel=this.el("section","panel cockpit-panel");
+    if(!child){
+      const head=this.el("div","cockpit-head");
+      head.append(this.cardTitle("🏡 Familiencockpit"));
+      head.append(this.button(this.cockpitEdit?"Einstellungen schließen":cfg.enabled?"Cockpit einstellen":"Cockpit einrichten",()=>{
+        this.cockpitEdit=!this.cockpitEdit;this.render();
+      },"btn secondary"));panel.append(head);
+      if(this.cockpitEdit){
+        const form=this.el("form","cockpit-options");
+        const option=(title,value)=>{const label=this.el("label","cockpit-check"),cb=this.el("input");cb.type="checkbox";cb.checked=value;label.append(cb,this.el("span",null,title));form.append(label);return cb;};
+        const enabled=option("Familiencockpit auf der Startseite anzeigen",cfg.enabled);
+        const children=option("Persönliches Cockpit auch für Kinder",cfg.children);
+        const labels={greeting:"Begrüßung und Datum",progress:"Tagesfortschritt",overdue:"Überfällige Aufgaben",appointments:"Bevorstehende Termine",birthdays:"Geburtstags-Countdown",weekly:"Wochenzusammenfassung",shortcuts:"Direktzugriff auf Aufgaben"};
+        const checks=Object.fromEntries(Object.entries(labels).map(([k,n])=>[k,option(n,cfg.cards[k])]));
+        const save=this.el("button","btn","Speichern");save.type="submit";save.disabled=this.busy;form.append(save);
+        form.addEventListener("submit",e=>{e.preventDefault();this.request("cockpit_settings_save",{enabled:enabled.checked,children:children.checked,cards:Object.fromEntries(Object.entries(checks).map(([k,c])=>[k,c.checked]))}).then(()=>{if(!this.error){this.cockpitEdit=false;this.render();}});});
+        panel.append(form);
+      }
+      if(!cfg.enabled){if(this.cockpitEdit)panel.append(this.el("p","small","Optional – deine bisherige Startseite bleibt erhalten."));page.append(panel);return;}
+    }
+    const selected=child?this.data._member_id:(this.cockpitMember??this.data._member_id??"");
+    const d=this.cockpitData(new Date(),selected);
+    if(!child){
+      const field=this.el("label","field");field.append(this.el("span","field-title","Ansicht für"));
+      const select=this.el("select"),all=this.el("option",null,"Ganze Familie");all.value="";select.append(all);
+      for(const row of d.perPerson){const o=this.el("option",null,row.member.name);o.value=row.member.id;select.append(o);}
+      select.value=d.focus;select.addEventListener("change",()=>{this.cockpitMember=select.value;this.render();});field.append(select);panel.append(field);
+    }
+    if(cfg.cards.greeting){
+      const greeting=d.hour<5?"Hallo":d.hour<11?"Guten Morgen":d.hour<18?"Guten Tag":"Guten Abend";
+      panel.append(this.el("h2","cockpit-greeting",`${greeting}, ${d.focus?d.scoped[0]?.name||"du":"liebe Familie"}!`),this.el("p","small",d.day.toLocaleDateString("de-AT",{weekday:"long",day:"numeric",month:"long",year:"numeric"})));
+    }
+    const grid=this.el("div","cockpit-grid");
+    const card=(title)=>{const c=this.el("article","cockpit-card");c.append(this.el("h3",null,title));grid.append(c);return c;};
+    if(cfg.cards.progress){
+      const c=card(child?"✅ Mein Tagesfortschritt":"✅ Tagesfortschritt");
+      const summary=d.sum.total?`${d.sum.done} von ${d.sum.total} geschafft · ${Math.round(d.sum.done/d.sum.total*100)} %`:"Keine Aufgaben in der heutigen Fortschrittsbasis";
+      c.append(this.el("strong","cockpit-score",summary),this.el("p","small",`Noch offen: ${d.sum.open} · heute fällige, überfällige offene und heute erledigte Zuweisungen`));
+      for(const r of d.perPerson.filter(r=>!d.focus||r.member.id===d.focus)){
+        const line=this.el("div","cockpit-person"),body=this.el("div","cockpit-person-body");
+        line.append(this.el("span","cockpit-avatar",r.member.avatar||"🙂"));body.append(this.el("strong",null,r.member.name));
+        const track=this.el("div","cockpit-track");track.setAttribute("role","progressbar");track.setAttribute("aria-label",r.member.name+" heutige Aufgaben");track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");
+        if(r.pct!==null)track.setAttribute("aria-valuenow",String(r.pct));else track.setAttribute("aria-valuetext","Keine fälligen Aufgaben");
+        const fill=this.el("div","cockpit-fill");fill.style.width=(r.pct??0)+"%";fill.style.background=r.member.color||"var(--primary-color)";track.append(fill);
+        body.append(track,this.el("span","small",r.pct===null?"Nichts fällig":`${r.done}/${r.total} erledigt`));line.append(body);
+        if(cfg.cards.shortcuts)line.append(this.button("Aufgaben",()=>this.cockpitJump("tasks",r.member.id),"btn secondary"));c.append(line);
+      }
+      if(!d.perPerson.length)c.append(this.el("p","small","Noch keine Familienmitglieder."));
+    }
+    if(cfg.cards.overdue){
+      const c=card("⏰ Überfällige Aufgaben");c.append(this.el("strong","cockpit-score",String(d.overdue.length)));
+      if(!d.overdue.length)c.append(this.el("p","small","Keine überfälligen Aufgaben. Super!"));
+      for(const t of d.overdue.slice(0,5))c.append(this.el("div","cockpit-entry",`${t.title} · ${this.dateLabel(t.due)}`));
+      if(d.overdue.length>5)c.append(this.el("p","small",`+ ${d.overdue.length-5} weitere`));
+      if(cfg.cards.shortcuts)c.append(this.button("Aufgaben öffnen",()=>this.cockpitJump("tasks",d.focus),"btn secondary"));
+    }
+    if(cfg.cards.appointments){
+      const c=card("📅 Familientermine");c.append(this.el("p","small",`Heute bis ${this.dateLabel(d.until)} · nur Family-Hub-Termine`));
+      if(!d.appointments.length)c.append(this.el("p","small","Keine Termine in diesem Zeitraum."));
+      for(const o of d.appointments.slice(0,5))c.append(this.el("div","cockpit-entry",`${this.dateLabel(o.start)}${o.time?" · "+o.time:""} · ${o.event.title}`));
+      if(d.appointments.length>5)c.append(this.el("p","small",`+ ${d.appointments.length-5} weitere`));
+      if(cfg.cards.shortcuts)c.append(this.button("Termine öffnen",()=>this.cockpitJump("calendar"),"btn secondary"));
+    }
+    if(cfg.cards.birthdays){
+      const c=card("🎂 Nächste Geburtstage");
+      if(!d.birthdays.length)c.append(this.el("p","small","Kein Geburtstag hinterlegt."));
+      for(const r of d.birthdays.slice(0,3))c.append(this.el("div","cockpit-entry",`${r.member.name}: ${r.next.days===0?"Heute!":r.next.days===1?"Morgen":`noch ${r.next.days} Tage`}`));
+    }
+    if(cfg.cards.weekly){
+      const c=card("📊 Wochenzusammenfassung");
+      for(const [label,w] of [["Diese Woche bis heute",d.week],["Letzte Woche",d.previous]]){
+        c.append(this.el("strong",null,label),this.el("p","small",`${this.dateLabel(w.from)} – ${this.dateLabel(w.to)}`),this.el("div","cockpit-entry",`✅ ${w.tasks} Aufgaben · 🌈 ${w.steps} Routine-Schritte`));
+      }
+      c.append(this.el("p","small","Automatisch aus vorhandenen Verlaufsdaten berechnet; keine rückwirkende Schätzung."));
+    }
+    if(cfg.cards.shortcuts){
+      const c=card("🚀 Schnellzugriff");
+      c.append(this.button(child?"Meine Aufgaben":"Aufgaben ansehen",()=>this.cockpitJump("tasks",d.focus),"btn"),this.button("Tagesabläufe",()=>this.cockpitJump("routines"),"btn secondary"),this.button(child?"Meine Woche":"Familienwoche",()=>this.cockpitJump(child?"childweek":"week"),"btn secondary"));
+    }
+    if(grid.children.length)panel.append(grid);
+    else if(!cfg.cards.greeting)panel.append(this.el("p","small","Alle Cockpit-Kacheln sind ausgeblendet."));
+    page.append(panel);
+  }
+  async refreshCockpit() {
+    if(!this.isConnected||!this.loaded||this.busy||this.tab!=="today"||this.cockpitEdit||this.childForm||this.displayMode||document.hidden||this.cockpitPending)return;
+    const cfg=this.cockpitConfig();
+    if(!cfg.enabled||(this.data._role==="child"&&!cfg.children)||!["admin","parent","child"].includes(this.data._role))return;
+    const old=this.data;this.cockpitPending=true;
+    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab==="today"&&!this.cockpitEdit&&!this.childForm){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;}this.data=result;this.render();}}
+    catch(e){if(this.data===old&&!this.busy){if(e.code==="unauthorized"){this.externalEvents=[];this.externalSources=[];this.data={members:[],tasks:[],events:[]};this.loaded=false;}this.error="Cockpit konnte nicht aktualisiert werden: "+(e.message||String(e));this.render();}}
+    finally{this.cockpitPending=false;}
+  }
   renderToday(page) {
+    this.renderCockpit(page);
     const pending=this.data.tasks.filter(t=>!this.completedForAll(t));
     const today=new Date();
     const localDate=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
@@ -854,12 +1009,211 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const body=this.el("div","item-main");body.append(this.el("div","item-title",ev.title));
     const meta=[`${this.dateLabel(o.start)}${o.end!==o.start?" – "+this.dateLabel(o.end):""}`,ev.all_day?"Ganztägig":ev.start.slice(11,16)+" – "+ev.end.slice(11,16),...(ev.external?[`Home Assistant: ${ev.source}`,...ev.members.map(id=>this.memberName(id))]:ev.members.map(id=>this.memberName(id)))];
     body.append(this.el("div","small",meta.join(" · ")));
+    if(ev.vacation_kind)body.append(this.el("div","small",this.vacationKindLabel(ev.vacation_kind)+(ev.vacation_place?" · "+ev.vacation_place:"")));
     if(ev.description)body.append(this.el("div","desc",ev.description));r.append(body);
     if(ev.external){r.append(this.el("span","chip","Nur lesen"));return r;}
-    const buttons=this.el("div","actions");buttons.append(this.button("✎",()=>{this.tab="calendar";this.editEvent={...ev,members:[...ev.members]};this.render();},"btn secondary"));
+    const buttons=this.el("div","actions");buttons.append(this.button("✎",()=>{if(ev.vacation_kind){this.openVacationEditor(ev);return;}this.tab="calendar";this.editEvent={...ev,members:[...ev.members]};this.render();},"btn secondary"));
     buttons.append(this.button("×",()=>{if(confirm(`Termin „${ev.title}“ samt Wiederholungen löschen?`))this.request("event_delete",{event_id:ev.id});},"btn secondary danger"));r.append(buttons);return r;
   }
+  vacationKindLabel(kind) {
+    return {trip:"🏖️ Familienurlaub",outing:"🚗 Familienausflug",leave:"🗓️ Elternurlaub"}[kind]||"Urlaub";
+  }
+  vacationDaysBetween(from,to) {
+    return Math.round((Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000);
+  }
+  vacationEvents() {
+    const child=this.data._role==="child",mid=this.data._member_id;
+    return (this.data.events||[]).filter(e=>e.vacation_kind&&(!child||(e.members||[]).includes(mid)))
+      .slice().sort((a,b)=>a.start.localeCompare(b.start)||a.end.localeCompare(b.end));
+  }
+  vacationAvailability(member,date) {
+    const mid=member.id,iso=this.isoDate(date);
+    if(member.role==="parent"){
+      const rows=this.workForDate(mid,date),previous=this.workForDate(mid,this.addDays(date,-1));
+      const shift=x=>!["vacation","free","sick"].includes(x.kind);
+      if(previous.some(x=>shift(x)&&x.time&&x.end_time&&x.end_time<=x.time))return "busy";
+      if(rows.some(x=>shift(x)||x.kind==="sick"))return "busy";
+      if(rows.some(x=>["vacation","free"].includes(x.kind)))return "free";
+      return (this.data.work_plan||[]).some(x=>x.member_id===mid)?"free":"unknown";
+    }
+    const absence=this.schoolAbsenceFor(mid,iso);
+    if(absence)return ["holiday","free"].includes(absence.kind)?"free":absence.kind==="illness"?"busy":"unknown";
+    const plan=(this.data.school_plan||[]).filter(x=>x.member_id===mid);
+    if(!plan.length)return "unknown";
+    return plan.some(x=>Number(x.weekday)===(date.getDay()+6)%7)?"busy":"free";
+  }
+  vacationData(now=new Date()) {
+    const day=this.cockpitDate(now).day,today=this.isoDate(day),child=this.data._role==="child";
+    const people=(this.data.members||[]).filter(m=>!child||m.id===this.data._member_id);
+    const events=this.vacationEvents(),upcoming=events.filter(e=>e.end>=today),past=events.filter(e=>e.end<today).reverse();
+    const next=upcoming.find(e=>e.vacation_kind!=="leave");
+    const free=[],unknown=[],busy=[];
+    if(!child&&people.length){
+      for(let offset=0;offset<30;offset++){
+        const date=this.addDays(day,offset),iso=this.isoDate(date);
+        const statuses=people.map(person=>({person,status:this.vacationAvailability(person,date)}));
+        const entry={iso,statuses};
+        if(statuses.some(x=>x.status==="busy"))busy.push(entry);
+        else if(statuses.some(x=>x.status==="unknown"))unknown.push(entry);
+        else free.push(entry);
+      }
+    }
+    // Merge consecutive holiday days with the same underlying label.
+    const holidays=[];
+    for(const member of people.filter(m=>m.role!=="parent")){
+      let current=null;
+      for(let offset=0;offset<90;offset++){
+        const iso=this.isoDate(this.addDays(day,offset)),a=this.schoolAbsenceFor(member.id,iso);
+        if(!a||!["holiday","free"].includes(a.kind)){current=null;continue;}
+        const label=a.note|| (a.kind==="holiday"?"Ferien":"Schulfrei");
+        if(current&&current.label===label&&current.kind===a.kind){current.end=iso;}
+        else{current={member,label,kind:a.kind,start:iso,end:iso};holidays.push(current);}
+      }
+    }
+    holidays.sort((a,b)=>a.start.localeCompare(b.start)||a.member.name.localeCompare(b.member.name));
+    return {today,people,events,upcoming,past,next,free,unknown,busy,holidays,
+      countdown:next?Math.max(0,this.vacationDaysBetween(today,next.start)):null};
+  }
+  vacationYearData(year) {
+    const parents=(this.data.members||[]).filter(m=>m.role==="parent");
+    const from=year+"-01-01",to=year+"-12-31",leaves=this.vacationEvents().filter(e=>e.vacation_kind==="leave");
+    return parents.map(member=>{
+      const days=new Set(),overrides=new Map();
+      for(const row of this.data.work_exceptions||[])if(row.member_id===member.id&&row.date>=from&&row.date<=to){
+        const kinds=overrides.get(row.date)||[];kinds.push(row.kind);overrides.set(row.date,kinds);
+      }
+      for(const e of leaves.filter(e=>(e.members||[]).includes(member.id)&&e.start<=to&&e.end>=from)){
+        const start=e.start<from?from:e.start,end=e.end>to?to:e.end;
+        for(let date=new Date(start+"T12:00:00");this.isoDate(date)<=end;date=this.addDays(date,1))days.add(this.isoDate(date));
+      }
+      for(const [iso,kinds] of overrides){
+        if(kinds.includes("vacation")&&kinds.every(k=>k==="vacation"))days.add(iso);else days.delete(iso);
+      }
+      return {member,days:days.size};
+    });
+  }
+  openVacationEditor(model={}) {
+    const today=this.isoDate(this.cockpitDate(new Date()).day);
+    this.tab="calendar";this.editEvent=null;
+    this.editVacation={title:"",description:"",start:today,end:today,vacation_kind:"trip",vacation_place:"",
+      members:(this.data.members||[]).map(m=>m.id),...model};
+    if(this.editVacation.vacation_kind==="leave"&&!model.id&&!model.members)this.editVacation.members=[];
+    this.render();
+    this.shadowRoot?.querySelector(".vacation-editor")?.scrollIntoView?.({block:"start",behavior:"smooth"});
+  }
+  renderVacationEditor(card) {
+    const model=this.editVacation;if(!model)return;
+    const f=this.el("form","formgrid vacation-editor");f.append(this.el("h3","full",model.id?"Urlaub / Ausflug bearbeiten":"Neuer Urlaub / Ausflug"));
+    const title=this.input("Bezeichnung","text",model.title,"title");title.querySelector("input").required=true;
+    const place=this.input("Reiseziel / Ort (optional)","text",model.vacation_place||"","place");place.querySelector("input").maxLength=100;
+    const kindField=this.el("label","field");kindField.append(this.el("span","field-title","Art"));const kind=this.el("select");
+    for(const key of ["trip","outing","leave"]){const o=this.el("option",null,this.vacationKindLabel(key));o.value=key;kind.append(o);}
+    kind.value=model.vacation_kind;kindField.append(kind);
+    const start=this.input("Von (einschließlich)","date",model.start,"start"),end=this.input("Bis (einschließlich)","date",model.end,"end");
+    start.querySelector("input").required=true;end.querySelector("input").required=true;
+    const dates=()=>{end.querySelector("input").min=start.querySelector("input").value;if(end.querySelector("input").value<start.querySelector("input").value)end.querySelector("input").value=start.querySelector("input").value;};
+    start.querySelector("input").addEventListener("change",dates);dates();
+    const description=this.el("label","field full");description.append(this.el("span","field-title","Notizen, Abfahrtszeit usw. (optional)"));
+    const ta=this.el("textarea");ta.value=model.description||"";ta.maxLength=1500;description.append(ta);
+    const persons=this.el("fieldset","field full");persons.append(this.el("legend","field-title","Teilnehmende Personen"));
+    const choices=[];
+    for(const member of this.data.members||[]){
+      const label=this.el("label","person-choice"),check=this.el("input");check.type="checkbox";check.value=member.id;check.checked=(model.members||[]).includes(member.id);
+      label.append(check,this.el("span",null,member.name));persons.append(label);choices.push({member,label,check});
+    }
+    const info=this.el("p","small full");
+    const sync=()=>{const leave=kind.value==="leave";for(const {member,label,check} of choices){const hidden=leave&&member.role!=="parent";label.style.display=hidden?"none":"";check.disabled=hidden;}
+      info.textContent=leave?"Bestätigter Elternurlaub ersetzt den regelmäßigen Dienst an diesen Tagen. Einzelne Tagesänderungen im Dienstplan haben Vorrang.":"Der Familienurlaub oder Ausflug wird im Kalender gespeichert, ändert aber keine Schul- oder Dienstpläne.";}
+    kind.addEventListener("change",()=>{if(kind.value==="leave")for(const x of choices)x.check.checked=false;sync();});sync();
+    f.append(title,kindField,place,start,end,description,persons,info);
+    const actions=this.el("div","actions full"),save=this.el("button","btn","Speichern");save.type="submit";save.disabled=this.busy;
+    actions.append(save,this.button("Abbrechen",()=>{this.editVacation=null;this.render();},"btn secondary"));f.append(actions);
+    f.addEventListener("submit",e=>{
+      e.preventDefault();
+      const payload={event_id:model.id||"",title:title.querySelector("input").value,description:ta.value,
+        start:start.querySelector("input").value,end:end.querySelector("input").value,all_day:true,repeat:"none",
+        members:choices.filter(x=>x.check.checked&&!x.check.disabled).map(x=>x.member.id),vacation_kind:kind.value,vacation_place:place.querySelector("input").value};
+      if(!payload.members.length){alert("Bitte mindestens eine Person auswählen.");return;}
+      this.editVacation={...model,...payload};this.request("event_save",payload);
+    });
+    card.append(f);
+  }
+  openVacationList(id) {
+    this.tab="lists";this.render();
+    requestAnimationFrame(()=>{
+      const node=[...(this.shadowRoot?.querySelectorAll?.("[data-family-list-id]")||[])].find(el=>el.getAttribute("data-family-list-id")===id);
+      node?.scrollIntoView?.({block:"start",behavior:"smooth"});
+    });
+  }
+  vacationRow(e,child=false) {
+    const row=this.el("div","item"),body=this.el("div","item-main");
+    body.append(this.el("div","item-title",e.title),this.el("div","small",this.vacationKindLabel(e.vacation_kind)+" · "+this.dateLabel(e.start)+(e.end===e.start?"":" – "+this.dateLabel(e.end))+" · "+(this.vacationDaysBetween(e.start,e.end)+1)+" Kalendertag(e)"));
+    if(e.vacation_place)body.append(this.el("div","small",e.vacation_place));
+    if(e.description)body.append(this.el("div","desc",e.description));
+    if(!child)body.append(this.el("div","small",(e.members||[]).map(id=>this.memberName(id)).join(", ")||"Keine Person zugeordnet"));
+    const list=(this.data.family_lists||[]).find(l=>l.id===e.vacation_list_id&&(!child||(l.member_ids||[]).includes(this.data._member_id)));
+    const actions=this.el("div","actions");
+    if(list){const items=list.items||[];body.append(this.el("span","chip","Packliste: "+items.filter(i=>i.done).length+"/"+items.length+" fertig"));
+      actions.append(this.button("🧳 Packliste öffnen",()=>this.openVacationList(list.id),"btn secondary"));}
+    else if(!child&&this.data.vacation_enabled&&e.vacation_kind!=="leave")actions.append(this.button("🧳 Checkliste erstellen",()=>this.request("vacation_checklist_create",{event_id:e.id}),"btn secondary"));
+    if(!child){
+      actions.append(this.button("Bearbeiten",()=>this.openVacationEditor(e),"btn secondary"));
+      actions.append(this.button("Löschen",()=>{if(confirm("Diesen Urlaub / Ausflug löschen? Eine erstellte Packliste bleibt erhalten."))this.request("event_delete",{event_id:e.id});},"btn secondary danger"));
+    }
+    row.append(body,actions);return row;
+  }
+  renderVacation(page,child=false) {
+    const manager=["admin","parent"].includes(this.data._role);
+    if(!manager&&!(child&&this.data._role==="child"))return;
+    if(child&&!this.data.vacation_enabled)return;
+    const card=this.el("section","panel");card.append(this.cardTitle(child?"🏖️ Mein Urlaub & Ausflüge":"🏖️ Urlaub & Ferien"));
+    if(!this.data.vacation_enabled){
+      card.append(this.el("p","small","Optionaler Urlaubsmanager für Reisen, Ausflüge, Elternurlaub und gemeinsame freie Tage."));
+      card.append(this.button("Urlaubsmanager aktivieren",()=>this.request("vacation_settings_save",{enabled:true})));
+      if(this.editVacation?.id)this.renderVacationEditor(card);
+      page.append(card);return;
+    }
+    const d=this.vacationData();
+    if(manager){
+      const actions=this.el("div","actions");
+      actions.append(this.button("+ Familienurlaub",()=>this.openVacationEditor({vacation_kind:"trip"})));
+      actions.append(this.button("+ Ausflug",()=>this.openVacationEditor({vacation_kind:"outing"}),"btn secondary"));
+      actions.append(this.button("+ Elternurlaub",()=>this.openVacationEditor({vacation_kind:"leave",title:"Urlaub"}),"btn secondary"));
+      actions.append(this.button("Ausblenden",()=>{if(confirm("Urlaubsmanager ausblenden? Vorhandene Kalendertermine, Urlaubszeiten im Dienstplan und Packlisten bleiben aktiv."))this.request("vacation_settings_save",{enabled:false});},"btn secondary"));
+      card.append(actions);this.renderVacationEditor(card);
+    }
+    if(d.next){
+      const banner=this.el("div","school-live-info");
+      banner.append(this.el("strong",null,d.next.start<d.today?"🏖️ Jetzt läuft: "+d.next.title:d.countdown===0?"🎉 Heute geht es los: "+d.next.title:"Noch "+d.countdown+" Tag(e) bis "+d.next.title));
+      banner.append(this.el("span","small",this.dateLabel(d.next.start)+" – "+this.dateLabel(d.next.end)));card.append(banner);
+    }
+    card.append(this.el("h3",null,"Kommende & laufende Termine"));
+    if(!d.upcoming.length)card.append(this.el("div","empty","Noch kein Urlaub oder Ausflug geplant."));
+    for(const e of d.upcoming)card.append(this.vacationRow(e,child));
+    if(d.past.length){const past=this.el("details");past.append(this.el("summary",null,"Vergangene Termine ("+d.past.length+")"));for(const e of d.past)past.append(this.vacationRow(e,child));card.append(past);}
+    if(manager){
+      card.append(this.el("p","small","Erstellte Reisechecklisten sind normale Familienlisten. Freigaben können unter Listen separat geändert werden."));
+      const free=this.el("details");free.append(this.el("summary",null,"Gemeinsam dienst- und schulfrei: "+d.free.length+" Tage in den nächsten 30 Tagen"));
+      free.append(this.el("p","small","Nur nach eingetragenen Schul- und Dienstplänen. Fehlende Pläne gelten als unbekannt, Nachtdienste und Krankenstand nicht als frei. Persönliche Termine, externe Kalender und Hausaufgaben bitte zusätzlich prüfen."));
+      if(!d.people.length)free.append(this.el("div","small","Keine Familienmitglieder vorhanden."));
+      for(const date of d.free)free.append(this.el("div","item","🏡 "+this.dateLabel(date.iso)));
+      if(d.unknown.length)free.append(this.el("p","small",d.unknown.length+" weitere Tage ohne bekannte Konflikte, aber mit unvollständigen Plänen."));
+      if(!d.free.length&&d.people.length)free.append(this.el("div","empty","Keine sicher aus den eingetragenen Plänen ableitbaren gemeinsamen freien Tage."));
+      card.append(free);
+      const yearCard=this.el("details");const currentYear=Number(d.today.slice(0,4)),chosen=this.vacationYear||currentYear;
+      yearCard.append(this.el("summary",null,"Urlaubstage der Eltern · "+chosen));
+      const nav=this.el("div","actions");nav.append(this.button("‹ "+(chosen-1),()=>{this.vacationYear=chosen-1;this.render();},"btn secondary"),this.button(String(chosen+1)+" ›",()=>{this.vacationYear=chosen+1;this.render();},"btn secondary"));yearCard.append(nav);
+      yearCard.open=true;
+      for(const x of this.vacationYearData(chosen))yearCard.append(this.el("div","item",x.member.name+" · "+x.days+" Urlaubskalendertage"));
+      yearCard.append(this.el("p","small","Zählt eindeutige Kalendertage aus Elternurlaub und einzelnen Urlaubs-Tagesänderungen. Kein gesetzlicher Urlaubsanspruch und keine Resturlaubsberechnung."));card.append(yearCard);
+    }
+    const holidays=this.el("details");holidays.append(this.el("summary",null,"Schulferien & schulfreie Tage (90 Tage)"));
+    if(!d.holidays.length)holidays.append(this.el("div","small","Keine Ferien im Zeitraum gespeichert. Schulferien-Einstellungen und Stundenplan prüfen."));
+    for(const h of d.holidays)holidays.append(this.el("div","item",(!child?h.member.name+" · ":"")+h.label+" · "+this.dateLabel(h.start)+(h.start===h.end?"":" – "+this.dateLabel(h.end))));
+    card.append(holidays);page.append(card);
+  }
   renderCalendar(page) {
+    this.renderVacation(page);
     const section=this.el("section","panel");section.append(this.cardTitle("Familienkalender"));
     const hint=this.el("div","actions");
     hint.append(this.el("span","small",`${(this.data.external_calendars||[]).length} Home-Assistant-Kalender eingeblendet`));
@@ -1563,7 +1917,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const grid=this.el("div","family-list-grid");
     const typeNames={shopping:"Einkaufen",packing:"Packen",checklist:"Checkliste"};
     for(const list of lists){
-      const card=this.el("section","family-list-card");
+      const card=this.el("section","family-list-card");card.setAttribute("data-family-list-id",list.id);
       card.append(this.el("div","family-list-title",`${list.icon||"✅"} ${list.title}`));
       card.append(this.el("div","family-list-type",typeNames[list.list_type]||"Liste"));
       const items=list.items||[];const done=items.filter(i=>i.done).length;
@@ -1596,7 +1950,10 @@ class BamLabsFamilyHubPanel extends HTMLElement {
   workForDate(memberId, date) {
     const iso=this.isoDate(date);
     const exceptions=(this.data.work_exceptions||[]).filter(x=>x.member_id===memberId&&x.date===iso);
-    return (exceptions.length?exceptions:(this.data.work_plan||[]).filter(x=>x.member_id===memberId&&Number(x.weekday)===(date.getDay()+6)%7)).slice().sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+    if(exceptions.length)return exceptions.slice().sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+    const leave=(this.data.events||[]).find(e=>e.vacation_kind==="leave"&&(e.members||[]).includes(memberId)&&e.start<=iso&&e.end>=iso);
+    if(leave)return [{member_id:memberId,kind:"vacation",title:"Urlaub",time:"",end_time:"",vacation_event_id:leave.id}];
+    return ((this.data.work_plan||[]).filter(x=>x.member_id===memberId&&Number(x.weekday)===(date.getDay()+6)%7)).slice().sort((a,b)=>(a.time||"").localeCompare(b.time||""));
   }
   workKindLabel(entry) {
     return entry.kind==="vacation"?"🏖️ Urlaub":entry.kind==="sick"?"🤒 Krankenstand":entry.kind==="free"?"🏡 Frei":`💼 ${entry.title}`;
@@ -1619,6 +1976,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
         if(!rows.length)continue;
         const label=this.el("div","work-date-person",member.name);label.style.borderLeft=`4px solid ${member.color||"#42b0a0"}`;card.append(label);
         rows.forEach(item=>{const line=this.el("div","work-date-row");line.append(this.el("span",null,`${this.workKindLabel(item)}${item.time?" · "+item.time+(item.end_time?"–"+item.end_time:""):""}`));
+          if(!child && item.vacation_event_id){line.append(this.button("Zeitraum bearbeiten",()=>{const e=(this.data.events||[]).find(x=>x.id===item.vacation_event_id);if(e)this.openVacationEditor(e);},"btn secondary"));}
           if(!child && item.date){
             line.append(this.button("✏️",()=>{this.editWorkException={...item};this.render();},"btn secondary"));
             line.append(this.button("🗑️",()=>{if(confirm("Diese Tagesänderung löschen?"))this.request("work_exception_delete",{entry_id:item.id});},"btn secondary"));
@@ -1656,6 +2014,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
 
   renderWork(page, child=false) {
     const section=this.el("section","panel school-section");
+    if(!child&&this.data.vacation_enabled)section.append(this.button("🏖️ Urlaubszeitraum eintragen",()=>this.openVacationEditor({vacation_kind:"leave",title:"Urlaub"}),"btn secondary"));
     section.append(this.cardTitle(child?"💼 Mein Dienstplan":"💼 Dienstplan der Eltern"));
     section.append(this.el("p","small",child?"Hier stehen deine Arbeitszeiten.":"Hier legst du den üblichen Wochenplan fest. Darunter kannst du für einzelne Tage abweichende Dienste, Urlaub und Krankenstand eintragen. Pro Tag sind auch mehrere Dienste möglich. Eine Endzeit vor der Startzeit bedeutet Nachtdienst über Mitternacht."));
     const days=["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"];
@@ -1886,8 +2245,143 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(section);
   }
 
+  learningKindLabel(kind) {
+    return {homework:"Hausaufgabe",test:"Test",exam:"Schularbeit",study:"Lernübung"}[kind]||"Lernaufgabe";
+  }
+  learningLabel(t) {
+    return [this.learningKindLabel(t.learning_kind),t.learning_subject,
+      t.learning_time?t.learning_time+" Uhr":"",t.learning_minutes?t.learning_minutes+" Min. geplant":""].filter(Boolean).join(" · ");
+  }
+  learningData(now=new Date()) {
+    const day=this.cockpitDate(now).day,today=this.isoDate(day),monday=this.monday(day),from=this.isoDate(monday),until=this.isoDate(this.addDays(monday,6));
+    const child=this.data._role==="child",mid=this.data._member_id;
+    const people=(this.data.members||[]).filter(m=>m.role!=="parent"&&(!child||m.id===mid));
+    const tasks=(this.data.tasks||[]).filter(t=>t.learning_kind).slice().sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")||(a.learning_time||"").localeCompare(b.learning_time||""));
+    const history=(this.data.task_completions||[]).filter(e=>e.learning_kind&&e.date>=from&&e.date<=today);
+    return {today,from,until,people:people.map(member=>{
+      const mine=tasks.filter(t=>(t.assignees||[]).includes(member.id));
+      const done=t=>child?!!t.done:this.completedFor(t,member.id);
+      const open=mine.filter(t=>!done(t)),week=mine.filter(t=>t.due>=from&&t.due<=until);
+      const completed=history.filter(e=>e.member_id===member.id);
+      const subjects=new Map();
+      for(const e of completed){const key=e.learning_subject||"Allgemein";const a=subjects.get(key)||{count:0,minutes:0};
+        a.count++;a.minutes+=Number(e.learning_minutes)||0;subjects.set(key,a);}
+      return {member,open,overdue:open.filter(t=>t.due&&t.due<today),todayTasks:open.filter(t=>t.due===today),
+        exams:open.filter(t=>["exam","test"].includes(t.learning_kind)),weekCount:week.length,weekDone:week.filter(done).length,
+        completed:completed.length,minutes:completed.reduce((sum,e)=>sum+(Number(e.learning_minutes)||0),0),
+        subjects:[...subjects.entries()],recent:mine.filter(done).sort((a,b)=>(b.due||"").localeCompare(a.due||"")).slice(0,8)};
+    })};
+  }
+  openLearningEditor(model={}) {
+    const children=(this.data.members||[]).filter(m=>m.role!=="parent");
+    const isChild=this.data._role==="child";
+    this.tab="school";
+    this.editLearning={title:"",description:"",due:this.isoDate(this.cockpitDate(new Date()).day),priority:"normal",repeat:"none",points:0,
+      assignees:[isChild?this.data._member_id:(this.learningFilter||children[0]?.id)].filter(Boolean),
+      learning_kind:"homework",learning_subject:"",learning_minutes:0,learning_time:"",...model};
+    this.render();
+    this.shadowRoot?.querySelector(".learning-editor")?.scrollIntoView?.({block:"start",behavior:"smooth"});
+  }
+  renderLearningEditor(card,people,child) {
+    const model=this.editLearning;
+    if(!model || (child&&(model.id||model.assignees?.[0]!==this.data._member_id)))return;
+    const f=this.el("form","formgrid learning-editor");
+    f.append(this.el("h3","full",model.id?"Lernaufgabe bearbeiten":"Neue Lernaufgabe"));
+    const title=this.input("Aufgabe / Thema","text",model.title,"title");title.querySelector("input").required=true;
+    const subject=this.input("Fach","text",model.learning_subject,"subject");subject.querySelector("input").required=true;subject.querySelector("input").maxLength=80;
+    const kindField=this.el("label","field");kindField.append(this.el("span","field-title","Art"));
+    const kind=this.el("select");
+    for(const key of ["homework","test","exam","study"]){const o=this.el("option",null,this.learningKindLabel(key));o.value=key;kind.append(o);}
+    kind.value=model.learning_kind;kindField.append(kind);
+    const date=this.input("Fällig am / Termin","date",model.due,"due");date.querySelector("input").required=true;
+    const time=this.input("Geplante Uhrzeit (optional)","time",model.learning_time,"time");time.querySelector("input").step="60";
+    const mins=this.input("Geplante Dauer (Minuten)","number",String(model.learning_minutes||0),"minutes");
+    mins.querySelector("input").min="0";mins.querySelector("input").max="480";mins.querySelector("input").step="1";
+    const desc=this.el("label","field full");desc.append(this.el("span","field-title","Beschreibung / Lernstoff (optional)"));
+    const ta=this.el("textarea");ta.value=model.description||"";ta.maxLength=1500;desc.append(ta);
+    const memberField=this.el("label","field");memberField.append(this.el("span","field-title","Kind"));
+    const member=this.el("select");member.required=true;
+    for(const m of people){const o=this.el("option",null,m.name);o.value=m.id;member.append(o);}
+    member.value=model.assignees?.[0]||people[0]?.id||"";
+    if(model.done&&model.id)member.disabled=true;
+    memberField.append(member);
+    const points=this.input("Sterne (0–100)","number",String(model.points||0),"points");points.querySelector("input").min="0";points.querySelector("input").max="100";points.querySelector("input").disabled=!!model.done;
+    const recurrence=this.el("label","field");recurrence.append(this.el("span","field-title","Lernübung wiederholen"));
+    const repeat=this.el("select");for(const [v,l] of [["none","Einmalig"],["daily","Täglich"],["weekly","Wöchentlich"],["biweekly","Alle 2 Wochen"],["monthly","Monatlich"],["yearly","Jährlich"]]){
+      const o=this.el("option",null,l);o.value=v;repeat.append(o);}
+    repeat.value=model.repeat||"none";repeat.disabled=!!model.next_task_id;recurrence.append(repeat);
+    const sync=()=>{recurrence.style.display=kind.value==="study"&&!child?"":"none";if(kind.value!=="study")repeat.value="none";};
+    kind.addEventListener("change",sync);sync();
+    f.append(title,subject,kindField,date,time,mins,desc);
+    if(!child){f.append(memberField,points,recurrence);if(model.done)f.append(this.el("p","small full","Bereits gutgeschriebene Sterne bleiben unverändert."));}
+    else f.append(this.el("p","small full","Du kannst eigene Aufgaben eintragen. Sterne legen deine Eltern fest."));
+    f.append(this.el("p","small full","Die Uhrzeit dient der Planung. Fällige Einträge nutzen die vorhandenen Aufgaben-Erinnerungen zur eingestellten Erinnerungszeit."));
+    const actions=this.el("div","actions full"),save=this.el("button","btn","Speichern");save.type="submit";save.disabled=this.busy;
+    actions.append(save,this.button("Abbrechen",()=>{this.editLearning=null;this.render();},"btn secondary"));f.append(actions);
+    f.addEventListener("submit",e=>{
+      e.preventDefault();
+      const fields={title:title.querySelector("input").value,description:ta.value,due:date.querySelector("input").value,
+        learning_kind:kind.value,learning_subject:subject.querySelector("input").value,
+        learning_minutes:Number(mins.querySelector("input").value),learning_time:time.querySelector("input").value};
+      const payload=child?fields:{...fields,task_id:model.id||"",priority:model.priority||"normal",icon:model.icon||"📚",
+        assignees:[member.value],repeat:kind.value==="study"?repeat.value:"none",points:Number(points.querySelector("input").value)};
+      this.editLearning={...model,...payload};this.request(child?"learning_self_add":"task_save",payload);
+    });
+    card.append(f);
+  }
+  renderLearning(page,child=false) {
+    const role=this.data._role, manager=["admin","parent"].includes(role);
+    if(!manager&&!(child&&role==="child"&&this.data.members?.[0]?.role!=="parent"))return;
+    const enabled=!!this.data.learning_enabled;
+    if(!enabled&&!manager)return;
+    const card=this.el("section","panel");card.append(this.cardTitle(child?"📚 Mein Lernen":"📚 Hausaufgaben & Lernmanager"));
+    if(!enabled){
+      card.append(this.el("p","small","Optionaler Lernplan für Hausaufgaben, Tests, Schularbeiten und Lernübungen."));
+      card.append(this.button("Lernmanager aktivieren",()=>this.request("learning_settings_save",{enabled:true})));
+      // Existing entries can still be corrected from the regular task list.
+      if(this.editLearning?.id)this.renderLearningEditor(card,(this.data.members||[]).filter(m=>m.role!=="parent"),false);
+      page.append(card);return;
+    }
+    const d=this.learningData(),people=d.people.map(x=>x.member);
+    const actions=this.el("div","actions");
+    if(people.length)actions.append(this.button(child?"+ Eigene Lernaufgabe":"+ Lernaufgabe",()=>this.openLearningEditor()));
+    if(manager)actions.append(this.button("Lernmanager ausblenden",()=>{if(confirm("Lernmanager ausblenden? Vorhandene Aufgaben, Punkte und Erinnerungen bleiben aktiv."))this.request("learning_settings_save",{enabled:false});},"btn secondary"));
+    card.append(actions);
+    if(!people.length){card.append(this.el("div","empty","Bitte zuerst ein Kinderprofil anlegen."));page.append(card);return;}
+    if(manager){
+      const field=this.el("label","field");field.append(this.el("span","field-title","Ansicht für"));
+      const filter=this.el("select"),all=this.el("option",null,"Alle Kinder");all.value="";filter.append(all);
+      for(const p of people){const o=this.el("option",null,p.name);o.value=p.id;filter.append(o);}
+      if(this.learningFilter&&!people.some(p=>p.id===this.learningFilter))this.learningFilter="";
+      filter.value=this.learningFilter||"";filter.addEventListener("change",()=>{this.learningFilter=filter.value;this.render();});field.append(filter);card.append(field);
+    }
+    this.renderLearningEditor(card,people,child);
+    for(const x of d.people.filter(x=>child||!this.learningFilter||x.member.id===this.learningFilter)){
+      const group=this.el("section","school-person");
+      const heading=this.el("h3",null,child?"Deine Lernübersicht":x.member.name);heading.style.borderLeft="5px solid "+(x.member.color||"#41a89c");heading.style.paddingLeft="10px";group.append(heading);
+      const summary=this.el("div","chips");
+      for(const [label,n] of [["Heute",x.todayTasks.length],["Überfällig",x.overdue.length],["Offen",x.open.length],["Tests & Schularbeiten",x.exams.length]])summary.append(this.el("span","chip",label+": "+n));
+      group.append(summary);
+      const week=this.el("div","school-live-info");
+      week.append(this.el("strong",null,"Diese Woche: "+x.weekDone+" von "+x.weekCount+" fälligen Lernaufgaben erledigt"));
+      const progress=this.el("progress");progress.max=Math.max(x.weekCount,1);progress.value=x.weekDone;progress.style.width="100%";progress.setAttribute("aria-label","Fortschritt fälliger Lernaufgaben");week.append(progress);
+      week.append(this.el("span","small",x.completed+" Abschlüsse · "+x.minutes+" geplante Minuten erledigt (keine gemessene Lernzeit)"));group.append(week);
+      if(x.subjects.length){const chips=this.el("div","chips");for(const [subject,stats] of x.subjects)chips.append(this.el("span","chip",subject+": "+stats.count+" erledigt · "+stats.minutes+" Min. geplant"));group.append(chips);}
+      group.append(this.el("h4",null,"Offene Lernaufgaben"));
+      if(!x.open.length)group.append(this.el("div","empty",child?"Super, alles erledigt!":"Keine offenen Lernaufgaben."));
+      for(const t of x.open)group.append(child?this.childTaskRow(t,d.today):this.taskRow(t));
+      const recent=this.el("details");recent.append(this.el("summary",null,"Zuletzt erledigte Einträge ("+x.recent.length+")"));
+      if(!x.recent.length)recent.append(this.el("div","small","Noch keine erledigten Einträge."));
+      for(const t of x.recent)recent.append(child?this.childTaskRow(t,d.today):this.taskRow(t));
+      group.append(recent);card.append(group);
+    }
+    if(manager)card.append(this.el("p","small","Lernübungen können wiederholt werden. Die Folgeaufgabe entsteht nach Abschluss. Bei Schularbeiten und Tests wird nur der Termin als Aufgabe vermerkt."));
+    page.append(card);
+  }
   renderSchool(page, child=false) {
+    this.renderLearning(page,child);
     const section=this.el("section","panel school-section");
+    if(!child&&this.data.vacation_enabled)section.append(this.button("🏖️ Urlaub & Ferien",()=>{this.tab="calendar";this.render();},"btn secondary"));
     section.append(this.cardTitle(child ? "🎒 Mein Wochenplan" : "🎒 Schule & Kindergarten"));
     section.append(this.el("p","small",child ? "Hier siehst du deine Tage, Unterrichtsstunden und Pausen." : "Wähle für jedes Kind Kindergarten (ein Eintrag pro Tag) oder Stundenplan (beliebig viele Stunden mit Fach und Uhrzeit). Bestehende Einträge bleiben beim Wechsel erhalten."));
     const days=["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"];
@@ -2084,7 +2578,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const q3=this.button("",()=>{this.tab="today";this.render();},"child-big-btn"); q3.append(this.el("span",null,"⭐"),this.el("strong",null,"Sterne"),this.el("span","mini-note","Meine Belohnungen"));
     const q4=this.button("",()=>{this.tab="routines";this.render();},"child-big-btn"); q4.append(this.el("span",null,"🌈"),this.el("strong",null,"Mein Tag"),this.el("span","mini-note","Meine Routine"));
     const isParent=me?.role==="parent";
-    const q5=this.button("",()=>{this.tab=isParent?"work":"school";this.render();},"child-big-btn"); q5.append(this.el("span",null,isParent?"💼":"🎒"),this.el("strong",null,isParent?"Mein Dienstplan":"Schule & Kita"),this.el("span","mini-note",isParent?"Meine Arbeitszeiten":"Mein Wochenplan"));
+    const q5=this.button("",()=>{this.tab=isParent?"work":"school";this.render();},"child-big-btn"); q5.append(this.el("span",null,isParent?"💼":"🎒"),this.el("strong",null,isParent?"Mein Dienstplan":"Schule & Kita"),this.el("span","mini-note",isParent?"Meine Arbeitszeiten":this.data.learning_enabled?"Wochenplan & Lernen":"Mein Wochenplan"));
     const q6=this.button("",()=>{this.tab="lists";this.render();},"child-big-btn"); q6.append(this.el("span",null,"🛒"),this.el("strong",null,"Listen"),this.el("span","mini-note","Was fehlt noch?"));
     const q7=this.button("",()=>{this.tab="childweek";this.weekAnchor=new Date();this.render();},"child-big-btn"); q7.append(this.el("span",null,"🗓️"),this.el("strong",null,"Meine Woche"),this.el("span","mini-note","Was kommt als Nächstes?"));
     const q8=this.button("",()=>{this.tab="success";this.render();},"child-big-btn"); q8.append(this.el("span",null,"🏆"),this.el("strong",null,"Meine Erfolge"),this.el("span","mini-note","Was habe ich geschafft?"));
@@ -2103,6 +2597,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     welcome.append(quick);
     if(overdue) welcome.append(this.el("p", "notice", `⏰ Achtung: ${overdue} ${overdue===1?"Aufgabe ist":"Aufgaben sind"} schon überfällig.`));
     page.append(welcome);
+    if(this.tab==="today")this.renderCockpit(page,true);
     // Place the children's target immediately before the actual selected view.
     // Keeping it after the large welcome card avoids landing on the shortcuts.
     page.append(this.el("div","hub-content-start"));
@@ -2169,6 +2664,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
         page.append(done);
       }
     }
+    if(this.tab === "calendar")this.renderVacation(page,true);
     if(this.tab === "today" || this.tab === "calendar") {
       const section=this.el("section","panel");
       section.append(this.el("h2","kid-section-title","📅 Meine Termine"));
@@ -2508,6 +3004,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     check.setAttribute("aria-label",`${task.title} ${task.done?"wieder öffnen":"erledigen"}`);
     check.addEventListener("change",()=>this.request("task_toggle",{task_id:task.id}));
     const details=this.el("span","item-main");details.append(this.el("strong","item-title",`${task.icon||"✅"} ${task.title}`));
+    if(task.learning_kind){details.append(this.el("div","small",this.learningLabel(task)));if(task.description)details.append(this.el("div","desc",task.description));}
     if(task.points > 0) details.append(this.el("div","small",`⭐ ${task.points} Punkte`));
     if(task.repeat && task.repeat!=="none") details.append(this.el("div","small","🔁 Wiederkehrende Aufgabe"));
     if(task.due){
@@ -2519,7 +3016,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     return item;
   }
   iconOptions() {
-    return [["✅","Erledigen"],["🌞","Sonne"],["🌙","Mond"],["🪥","Zähne putzen"],["👕","Anziehen"],["🥣","Frühstück"],["🎒","Schultasche"],["🛏️","Bett"],["🧸","Spielen"],["📚","Lesen"],["🧼","Hände waschen"],["🍽️","Essen"],["🐶","Haustier"],["⭐","Stern"],["💧","Trinken"],["🧹","Aufräumen"],["🚿","Duschen"],["🚲","Draußen"],["🎨","Malen"],["🌈","Regenbogen"],["🏠","Zuhause"],["🎵","Musik"]];
+    return [["✅","Erledigen"],["🌞","Sonne"],["🌙","Mond"],["🪥","Zähne putzen"],["👕","Anziehen"],["🥣","Frühstück"],["🎒","Schultasche"],["🛏️","Bett"],["🧸","Spielen"],["📚","Lesen"],["🧼","Hände waschen"],["🍽️","Essen"],["🐶","Haustier"],["⭐","Stern"],["💧","Trinken"],["🧹","Aufräumen"],["🚿","Duschen"],["🚲","Draußen"],["🎨","Malen"],["🌈","Regenbogen"],["🏠","Zuhause"],["🎵","Musik"],["🧽","Putzen"],["🗑️","Müll"]];
   }
   iconPicker(label, selected="✅") {
     const field=this.el("label","field"); field.append(this.el("span","field-title",label));
@@ -2735,11 +3232,73 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.renderBirthdays(page);
 
   }
+  householdData(now=new Date()) {
+    const day=this.cockpitDate(now).day, today=this.isoDate(day), until=this.isoDate(this.addDays(day,6));
+    const open=(this.data.tasks||[]).filter(t=>t.household&&!this.completedForAll(t))
+      .sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")||a.title.localeCompare(b.title));
+    const week=open.filter(t=>t.due&&t.due<=until);
+    const people=(this.data.members||[]).map(m=>{const mine=week.filter(t=>(t.assignees||[]).includes(m.id)&&!this.completedFor(t,m.id));
+      return {member:m,count:mine.length,minutes:mine.reduce((sum,t)=>sum+(Number(t.household_minutes)||0),0)};});
+    return {today,until,open,week,people,overdue:open.filter(t=>t.due&&t.due<today),todayTasks:open.filter(t=>t.due===today)};
+  }
+  newHouseholdTask(template={}) {
+    this.editTask={title:"",description:"",due:this.isoDate(this.cockpitDate(new Date()).day),priority:"normal",repeat:"weekly",points:0,
+      assignees:[],household:true,household_room:"",household_minutes:15,household_rotation:[],...template};
+    this.render();
+    this.shadowRoot?.querySelector(".household-editor")?.scrollIntoView?.({block:"start",behavior:"smooth"});
+  }
+  renderHousehold(page) {
+    if(!["admin","parent"].includes(this.data._role))return;
+    const card=this.el("section","panel");card.append(this.cardTitle("🧹 Haushalts- & Putzplan"));
+    if(!this.data.household_enabled){
+      card.append(this.el("p","small","Optionaler Plan für wiederkehrende Hausarbeiten mit festen oder wechselnden Zuständigkeiten."));
+      card.append(this.button("Haushaltsplan aktivieren",()=>this.request("household_settings_save",{enabled:true})));
+      page.append(card);return;
+    }
+    const d=this.householdData(), actions=this.el("div","actions");
+    actions.append(this.button("+ Haushaltsaufgabe",()=>this.newHouseholdTask()));
+    actions.append(this.button("Plan ausblenden",()=>{if(confirm("Haushaltsplan ausblenden? Bereits angelegte Aufgaben und Wiederholungen bleiben aktiv."))this.request("household_settings_save",{enabled:false});},"btn secondary"));
+    card.append(actions);
+    const summary=this.el("div","chips");
+    for(const [label,n] of [["Heute",d.todayTasks.length],["Überfällig",d.overdue.length],["Bis "+this.dateLabel(d.until)+" inkl. überfällig",d.week.length],["Alle offen",d.open.length]])summary.append(this.el("span","chip",label+": "+n));
+    card.append(summary);
+    const presets=this.el("div","actions");
+    for(const [title,room,minutes,repeat,icon] of [
+      ["Geschirrspüler ausräumen","Küche",10,"daily","🍽️"],["Bad putzen","Bad",30,"weekly","🧽"],
+      ["Staubsaugen","Wohnbereich",20,"weekly","🧹"],["Müll hinausbringen","Haushalt",5,"weekly","🗑️"],
+      ["Wäsche zusammenlegen","Wäsche",15,"weekly","👕"]]){
+      presets.append(this.button("+ "+title,()=>this.newHouseholdTask({title,household_room:room,household_minutes:minutes,repeat,icon}),"btn secondary"));
+    }
+    card.append(this.el("h3",null,"Vorlagen"),presets);
+    card.append(this.el("h3",null,"Offene Hausarbeiten nach Bereich"));
+    const groups=new Map();
+    for(const t of d.open){const key=t.household_room||"Allgemein";if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t);}
+    if(!d.open.length)card.append(this.el("div","empty","Noch keine Hausarbeiten angelegt."));
+    for(const [room,tasks] of groups){
+      card.append(this.el("h4",null,room));
+      for(const t of tasks){const row=this.el("div","item"),main=this.el("div","item-main");
+        main.append(this.el("div","item-title",(t.icon||"🧹")+" "+t.title));
+        const assigned=(t.assignees||[]).map(id=>this.memberName(id)).join(", ")||"Nicht zugewiesen";
+        const roster=(t.household_rotation||[]).map(id=>this.memberName(id));
+        main.append(this.el("div","small",[t.due?this.dateLabel(t.due):"Ohne Termin",assigned,t.household_minutes?t.household_minutes+" Min.":"",roster.length>1?"Wechsel: "+roster.join(" → "):""].filter(Boolean).join(" · ")));
+        row.append(main,this.button("Bearbeiten",()=>{this.editTask={...t,assignees:[...t.assignees]};this.render();this.shadowRoot?.querySelector(".household-editor")?.scrollIntoView?.({block:"start"});},"btn secondary"));
+        card.append(row);
+      }
+    }
+    card.append(this.el("h3",null,"Aufwand bis "+this.dateLabel(d.until)));
+    card.append(this.el("p","small","Offene, fällige Zuweisungen inklusive überfälliger Aufgaben. Gemeinsame Aufgaben zählen mit voller Dauer pro Person."));
+    for(const {member,count,minutes} of d.people){
+      const row=this.el("div","item");row.append(this.el("div","item-main",member.name),this.el("span","chip",count+" Aufgaben · "+minutes+" Min."));card.append(row);
+    }
+    card.append(this.el("p","small","Nach Abschluss erscheint automatisch der nächste reguläre Termin. Bei Wechselaufgaben übernimmt die nächste Person; verpasste Termine werden nicht nachträglich vervielfacht."));
+    page.append(card);
+  }
   renderTasks(page) {
+    this.renderHousehold(page);
     const card=this.el("section","panel");card.append(this.cardTitle("Aufgaben & Haushalt"));
     card.append(this.button(this.editTask?"Bearbeitung abbrechen":"+ Neue Aufgabe",()=>{this.editTask=this.editTask?null:{title:"",description:"",due:"",priority:"normal",repeat:"none",points:0,assignees:[]};this.render();}));
     if(this.editTask){
-      const f=this.el("form","formgrid");const title=this.input("Aufgabe","text",this.editTask.title,"title");title.querySelector("input").required=true;
+      const f=this.el("form","formgrid household-editor");const title=this.input("Aufgabe","text",this.editTask.title,"title");title.querySelector("input").required=true;
       const due=this.input("Fällig am (optional)","date",this.editTask.due,"due");
       const iconField=this.iconPicker("Symbol zur Aufgabe",this.editTask.icon||"✅");
       const desc=this.el("label","field full");desc.append(this.el("span","field-title","Beschreibung (optional)"));
@@ -2757,9 +3316,46 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       const checks=[];
       this.data.members.forEach(m=>{const label=this.el("label","person-choice");const ch=this.el("input");ch.type="checkbox";ch.value=m.id;ch.checked=this.editTask.assignees.includes(m.id);checks.push(ch);label.append(ch,this.el("span",null,m.name));assigned.append(label);});
       if(!this.data.members.length)assigned.append(this.el("span","small","Noch keine Personen angelegt – Aufgabe kann auch unzugeordnet bleiben."));
+      const householdFields=this.el("div","full");
+      let householdPayload=()=>({});
+      if((this.data.household_enabled||this.editTask.household)&&!this.editTask.next_task_id){
+        const enabled=this.el("input");enabled.type="checkbox";enabled.checked=!!this.editTask.household;
+        const label=this.el("label","person-choice");label.append(enabled,this.el("span",null,"Im Haushaltsplan anzeigen"));householdFields.append(label);
+        const details=this.el("div","formgrid");
+        const room=this.input("Bereich / Raum","text",this.editTask.household_room||"","household_room");room.querySelector("input").maxLength=60;
+        const minutes=this.input("Geschätzte Dauer (Minuten)","number",String(this.editTask.household_minutes||0),"household_minutes");
+        minutes.querySelector("input").min="0";minutes.querySelector("input").max="480";minutes.querySelector("input").step="1";
+        const rotation=this.el("input");rotation.type="checkbox";rotation.checked=(this.editTask.household_rotation||[]).length>1;
+        const rlabel=this.el("label","person-choice full");rlabel.append(rotation,this.el("span",null,"Zuständigkeit nach jeder Wiederholung wechseln"));
+        const rosterBox=this.el("div","full");const roster=[...(this.editTask.household_rotation||[])].filter(id=>this.data.members.some(m=>m.id===id));
+        const drawRoster=()=>{
+          rosterBox.replaceChildren(this.el("p","small","Personen in gewünschter Reihenfolge hinzufügen. Die erste Person beginnt; bei bestehenden Aufgaben bleibt die aktuelle zuständig."));
+          for(const [index,id] of roster.entries()){
+            const line=this.el("div","actions");line.append(this.el("span","chip",(index+1)+". "+this.memberName(id)));
+            if(index>0)line.append(this.button("↑",()=>{[roster[index-1],roster[index]]=[roster[index],roster[index-1]];drawRoster();},"btn secondary"));
+            if(index<roster.length-1)line.append(this.button("↓",()=>{[roster[index+1],roster[index]]=[roster[index],roster[index+1]];drawRoster();},"btn secondary"));
+            line.append(this.button("Entfernen",()=>{roster.splice(index,1);drawRoster();},"btn secondary"));rosterBox.append(line);
+          }
+          const available=this.el("div","actions");
+          for(const m of this.data.members.filter(m=>!roster.includes(m.id)))available.append(this.button("+ "+m.name,()=>{roster.push(m.id);drawRoster();},"btn secondary"));
+          rosterBox.append(available);
+        };
+        drawRoster();details.append(room,minutes,rlabel,rosterBox);householdFields.append(details);
+        const sync=()=>{details.style.display=enabled.checked?"":"none";rosterBox.style.display=rotation.checked?"":"none";assigned.style.display=enabled.checked&&rotation.checked?"none":"";};
+        enabled.addEventListener("change",sync);rotation.addEventListener("change",sync);sync();
+        householdPayload=()=>({
+          household:enabled.checked,household_room:enabled.checked?room.querySelector("input").value:"",
+          household_minutes:enabled.checked?Number(minutes.querySelector("input").value):0,
+          household_rotation:enabled.checked&&rotation.checked?[...roster]:[]
+        });
+        f.addEventListener("submit",e=>{
+          if(enabled.checked&&rotation.checked&&(roster.length<2||repeat.value==="none")){
+            e.preventDefault();e.stopImmediatePropagation();alert("Bitte mindestens zwei Personen und eine Wiederholung wählen.");}
+        });
+      }
       const bottom=this.el("div","full");const save=this.el("button","btn","Aufgabe speichern");save.type="submit";bottom.append(save);
-      f.append(title,iconField,due,priority,recurring,earned,desc,assigned,bottom);
-      f.addEventListener("submit",e=>{e.preventDefault();this.request("task_save",{task_id:this.editTask.id||"",title:title.querySelector("input").value,description:ta.value,due:due.querySelector("input").value,priority:select.value,repeat:repeat.value,points:Number(earned.querySelector("input").value),icon:iconField.querySelector("select").value,assignees:checks.filter(c=>c.checked).map(c=>c.value)});});
+      f.append(title,iconField,due,priority,recurring,earned,desc,assigned,householdFields,bottom);
+      f.addEventListener("submit",e=>{e.preventDefault();this.request("task_save",{task_id:this.editTask.id||"",title:title.querySelector("input").value,description:ta.value,due:due.querySelector("input").value,priority:select.value,repeat:repeat.value,points:Number(earned.querySelector("input").value),icon:iconField.querySelector("select").value,assignees:checks.filter(c=>c.checked).map(c=>c.value),...householdPayload()});});
       card.append(f);
     }
     const filter=this.el("label","field");filter.append(this.el("span","field-title","Aufgaben anzeigen für"));
@@ -2786,6 +3382,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const main=this.el("div","item-main");main.append(this.el("div","item-title",`${t.icon||"✅"} ${t.title}`));
     if(t.description)main.append(this.el("div","desc",t.description));
     const tags=this.el("div","chips");if(t.due)tags.append(this.el("span","chip",`📅 ${this.dateLabel(t.due)}`));
+    if(t.learning_kind)tags.append(this.el("span","chip","📚 "+this.learningLabel(t)));
+    if(t.household)tags.append(this.el("span","chip","🧹 "+(t.household_room||"Haushalt")+(t.household_minutes?" · "+t.household_minutes+" Min.":"")));
     if(t.points>0)tags.append(this.el("span","chip",`⭐ ${t.points} Punkte`));
     if(t.priority==="high")tags.append(this.el("span","chip tag-high","Wichtig"));
     const repeatNames={daily:"Täglich",weekly:"Wöchentlich",biweekly:"Alle 2 Wochen",monthly:"Monatlich",yearly:"Jährlich"};
@@ -2804,7 +3402,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       main.append(statuses);
     }
     r.append(main);
-    const buttons=this.el("div","actions");buttons.append(this.button("✎",()=>{this.tab="tasks";this.editTask={...t,assignees:[...t.assignees]};this.render();},"btn secondary"));
+    const buttons=this.el("div","actions");buttons.append(this.button("✎",()=>{if(t.learning_kind){this.openLearningEditor(t);return;}this.tab="tasks";this.editTask={...t,assignees:[...t.assignees]};this.render();},"btn secondary"));
     buttons.append(this.button("×",()=>{if(confirm(`Aufgabe „${t.title}“ wirklich löschen?`))this.request("task_delete",{task_id:t.id});},"btn secondary danger"));r.append(buttons);return r;
   }
 }
