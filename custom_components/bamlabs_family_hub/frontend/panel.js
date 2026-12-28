@@ -1,5 +1,5 @@
 /* BamLabs Family Hub — no external libraries, local Home Assistant storage. */
-const FAMILY_HUB_UI_VERSION = "1.13.0";
+const FAMILY_HUB_UI_VERSION = "1.21.0";
 class BamLabsFamilyHubPanel extends HTMLElement {
   constructor() {
     super();
@@ -21,6 +21,12 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.weekMemberFilter = "";
     this.editEvent = null;
     this.editVacation = null;
+    this.editBoard = null;
+    this.moneyView=null;this.moneySelected="";this.moneyBusy=false;this.moneyError="";this.moneyEpoch=0;this.moneyRetry=null;
+    this.chatIndex=null;this.chatThread=null;this.chatMessages=[];this.chatMore=false;
+    this.chatDraft="";this.chatRecipients=[];this.chatGroupName="";this.chatClientId="";
+    this.chatPending=false;this.chatSendQueued=false;this.chatError="";this.chatEpoch=0;this.chatTimer=null;this.chatSettingsOpen=false;
+    this.boardArchiveOpen = false;
     this.vacationYear = null;
     this.tab = "today";
     this._lastRenderedTab = null;
@@ -98,6 +104,9 @@ class BamLabsFamilyHubPanel extends HTMLElement {
         }
       }, 10000);
     }
+    if(!this.chatTimer)this.chatTimer=setInterval(()=>{
+      if(this.isConnected&&this.loaded&&!document.hidden&&this.tab==="chat"&&!this.busy&&!this.chatSettingsOpen)this.refreshChat();
+    },5000);
     if (!this._syncInterval) {
       this._syncInterval = setInterval(() => {
         if (this.isConnected && this.loaded && this._hass && !this.cockpitEdit){this.refreshExternalEvents(true);this.refreshCockpit();}
@@ -105,6 +114,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     }
   }
   disconnectedCallback() {
+    if(this.chatTimer)clearInterval(this.chatTimer);this.chatTimer=null;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();
     if (this._displayInterval) clearInterval(this._displayInterval);
     this._displayInterval=null;
     if (this._syncInterval) clearInterval(this._syncInterval);
@@ -119,7 +129,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.busy = true;
     try {
       this.data = await this._hass.callWS({type:"bamlabs_family_hub/tablet_enter"});
-      this.editLearning=null;this.learningFilter="";this.editVacation=null;
+      this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();
       this.tab = "today";
       this.mealWeekData = null;
       this.loaded = true;
@@ -156,7 +166,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     try {
       this.data = await this._hass.callWS({type:`bamlabs_family_hub/${type}`, ...payload});
       this.error = "";
-      const saveLabels={vacation_settings_save:"Urlaubsmanager",vacation_checklist_create:"Reisecheckliste",learning_settings_save:"Lernmanager",learning_self_add:"Lernaufgabe",household_settings_save:"Haushaltsplan",cockpit_settings_save:"Familiencockpit",points_adjust:"Punktestand",display_settings_save:"Bildschirmmodus",calendar_select:"Kalenderauswahl",calendar_member_assign:"Kalenderzuordnung",reminder_settings_save:"Erinnerungseinstellungen",push_settings_save:"Handy-Einstellungen",member_save:"Familienmitglied",task_save:"Aufgabe",routine_save:"Tagesablauf",school_save:"Wochenplan-Eintrag",school_mode_save:"Plantyp",school_absence_save:"Ferien / Abwesenheit",school_pack_config_save:"Schultaschen-Packliste",work_save:"Dienstplan",list_save:"Liste",list_item_add:"Listeneintrag",list_reset:"Liste",tablet_settings_save:"Tablet-Zugang",challenge_settings_save:"Familien-Challenge",family_reward_claim:"Familienbelohnung",event_save:"Termin",reward_save:"Belohnung",pro_goal_save:"PRO-Sparziel",pro_goal_deposit:"Sterne zurückgelegt",pro_goal_complete:"Wunsch abgeschlossen",pro_goal_request:"Sparwunsch angefragt",pro_goal_request_decide:"Sparwunsch bearbeitet",pro_badge_settings_save:"Abzeichen-Einstellung"};
+      const saveLabels={chat_settings_save:"Chat-Einstellungen",board_settings_save:"Pinnbrett",board_post_save:"Mitteilung",board_reader_save:"Lesebestätigungsprofil",board_read:"Lesebestätigung",vacation_settings_save:"Urlaubsmanager",vacation_checklist_create:"Reisecheckliste",learning_settings_save:"Lernmanager",learning_self_add:"Lernaufgabe",household_settings_save:"Haushaltsplan",cockpit_settings_save:"Familiencockpit",points_adjust:"Punktestand",display_settings_save:"Bildschirmmodus",calendar_select:"Kalenderauswahl",calendar_member_assign:"Kalenderzuordnung",reminder_settings_save:"Erinnerungseinstellungen",push_settings_save:"Handy-Einstellungen",member_save:"Familienmitglied",task_save:"Aufgabe",routine_save:"Tagesablauf",school_save:"Wochenplan-Eintrag",school_mode_save:"Plantyp",school_absence_save:"Ferien / Abwesenheit",school_pack_config_save:"Schultaschen-Packliste",work_save:"Dienstplan",list_save:"Liste",list_item_add:"Listeneintrag",list_reset:"Liste",tablet_settings_save:"Tablet-Zugang",challenge_settings_save:"Familien-Challenge",family_reward_claim:"Familienbelohnung",event_save:"Termin",reward_save:"Belohnung",pro_goal_save:"PRO-Sparziel",pro_goal_deposit:"Sterne zurückgelegt",pro_goal_complete:"Wunsch abgeschlossen",pro_goal_request:"Sparwunsch angefragt",pro_goal_request_decide:"Sparwunsch bearbeitet",pro_badge_settings_save:"Abzeichen-Einstellung"};
       this.savedNotice = saveLabels[type] ? `✅ ${saveLabels[type]} erfolgreich gespeichert.` : "";
       if(type === "tablet_settings_save" && this.childAccounts) this.childAccounts.tablet_user_id=payload.user_id;
       this.editMember = null;
@@ -164,9 +174,11 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       if(["task_save","learning_self_add","learning_settings_save"].includes(type))this.editLearning=null;
       this.editEvent = null;
       if(["event_save","vacation_settings_save"].includes(type))this.editVacation=null;
+      if(["board_post_save","board_settings_save"].includes(type))this.editBoard=null;
+      if(["chat_settings_save","board_reader_save"].includes(type))this.resetChat();
       if (type === "list_save") this.editList = null;
     } catch(e) { this.error = e.message || String(e); this.savedNotice = ""; }
-    finally { this.busy = false; this.render(); }
+    finally { this.busy = false; this.render(); if(this.tab==="chat")this.refreshChat(); }
   }
   async loadCalendarSources() {
     if (!this._hass) return;
@@ -257,6 +269,13 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       :host {display:block;min-height:100%;font-family:var(--primary-font-family,system-ui,-apple-system,sans-serif);color:var(--primary-text-color,#192238);background:var(--primary-background-color,#f5f7fb)}
       *,*:before,*:after{box-sizing:border-box}button,input,select,textarea{font:inherit}button{cursor:pointer}
       .overview-editor{display:grid;gap:9px;margin:15px 0}.overview-editor-row{display:flex;align-items:center;gap:9px;border:1px solid var(--divider-color,#dde3eb);background:var(--card-background-color,#fff);padding:10px;border-radius:12px;min-width:0}.overview-editor-row input{width:21px;height:21px;flex-shrink:0}.overview-editor-name{flex:1;min-width:0;font-weight:650}.overview-move{padding:7px 11px;min-width:38px}.page{max-width:1120px;margin:0 auto;padding:24px 20px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{font-size:25px;font-weight:800;letter-spacing:-.6px}.small{font-size:13px;color:var(--secondary-text-color,#697386)}.nav{display:flex;gap:9px;overflow:auto;margin:23px 0}.tab{border:1px solid var(--divider-color,#dfe5ee);background:var(--card-background-color,#fff);padding:11px 16px;border-radius:12px;color:inherit;white-space:nowrap;font-weight:650}.tab.selected{background:#1464db;color:white;border-color:#1464db}
+      .review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin:12px 0}.review-person{border:1px solid var(--divider-color,#dfe5ee);border-radius:14px;padding:12px;margin:8px 0;min-width:0}.review-person h3{margin:0 0 10px}.review-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:8px;margin:10px 0}.review-metric{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:10px;background:var(--secondary-background-color,#f3f5f8);min-width:0}.review-metric strong{font-size:24px}.review-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end}.review-day{display:grid;gap:5px;text-align:center;min-width:0}.review-track{height:55px;display:flex;align-items:flex-end;background:var(--secondary-background-color,#f3f5f8);border-radius:5px;overflow:hidden}.review-bar{width:100%;background:var(--primary-color,#4f83c2);border-radius:5px 5px 0 0}.review-highlights{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.review-highlight{background:var(--secondary-background-color,#f3f5f8);border:1px solid var(--divider-color,#dfe5ee);padding:5px 9px;border-radius:14px;font-size:12px}
+      .template-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}.template-card,.template-row{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:12px;margin:8px 0;min-width:0}.template-card h3{margin:0 0 8px}.template-row .formgrid{margin-top:8px}.template-card .actions{flex-wrap:wrap;margin-top:8px}.template-card details{margin:6px 0}
+      .doc-list{display:grid;gap:8px;margin:12px 0}.doc-record{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:12px;min-width:0}.doc-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer}.doc-status{font-size:.85em;border-radius:20px;padding:4px 9px;background:var(--secondary-background-color)}.doc-late{color:var(--error-color,#b91c1c)}.doc-soon{color:var(--warning-color,#b45309)}.doc-ok{color:var(--success-color,#15803d)}.doc-field{padding:7px 0;overflow-wrap:anywhere;white-space:pre-wrap}.doc-record details{margin:8px 0}.doc-record textarea{width:100%;resize:vertical}
+      .pet-hero{display:flex;align-items:center;gap:14px;margin:12px 0}.pet-photo{width:88px;height:88px;object-fit:cover;border-radius:16px;flex-shrink:0}.pet-placeholder{display:grid;place-items:center;background:var(--secondary-background-color);font-size:36px}.pet-task{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:8px;margin:8px 0}.pet-task details{padding:8px}.pet-task .item{flex-wrap:wrap}.pet-task .formgrid{margin-top:12px}
+      .money-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:12px 0}.money-stat{background:var(--secondary-background-color,#f3f5f8);border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}.money-stat strong{font-size:clamp(20px,4vw,27px);overflow-wrap:anywhere}.money-section{margin-top:20px;border-top:1px solid var(--divider-color,#dfe5ee);padding-top:12px}.money-goal{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;margin:10px 0;padding:12px;display:flex;flex-direction:column;gap:8px}.money-positive{color:#2e9b65;white-space:nowrap}.money-negative{color:#d85b53;white-space:nowrap}
+      .chat-layout{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,2.4fr);gap:14px;margin-top:12px}.chat-list{display:flex;flex-direction:column;gap:8px;min-width:0}.chat-contact{display:flex;flex-direction:column;text-align:left;overflow-wrap:anywhere;gap:4px;padding:12px;border:1px solid var(--divider-color,#dfe5ee);border-radius:11px;color:var(--primary-text-color);background:var(--card-background-color,#fff);cursor:pointer}.chat-contact.selected{border-color:var(--primary-color,#1976d2)}.chat-conversation{min-width:0;border:1px solid var(--divider-color,#dfe5ee);border-radius:14px;padding:12px}.chat-history{display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:52vh;min-height:180px;padding:8px}.chat-bubble{align-self:flex-start;border-radius:12px;background:var(--secondary-background-color,#edf0f5);max-width:85%;padding:10px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}.chat-bubble.mine{align-self:flex-end;background:var(--primary-color,#1976d2);color:var(--text-primary-color,#fff)}.chat-bubble.mine .small{color:inherit}.chat-text{white-space:pre-wrap;overflow-wrap:anywhere}.chat-compose{display:flex;gap:8px;align-items:flex-end;margin-top:12px}.chat-composer{min-width:0;flex:1;resize:vertical;font:inherit}@media(max-width:720px){.chat-layout{grid-template-columns:1fr}.chat-list{max-height:30vh;overflow:auto}.chat-history{max-height:48vh}}
+      .board-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;margin-top:12px}.board-note{border:1px solid var(--divider-color,#dfe5ee);border-left:5px solid #5792d7;border-radius:12px;padding:14px;min-width:0;background:var(--card-background-color,#fff);display:flex;flex-direction:column;gap:8px}.board-note h3{margin:0}.board-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}.board-note .actions{flex-wrap:wrap}.board-editor{margin-top:12px}
       .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.panel{padding:21px;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#dfe5ee);border-radius:18px;box-shadow:0 2px 10px #00000008;margin-bottom:16px}.stat{font-size:32px;font-weight:800;margin-top:10px}.heading{font-size:19px;margin:0 0 16px}.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.btn{padding:10px 14px;border-radius:10px;background:#1464db;border:1px solid #1464db;color:#fff;font-weight:650}.secondary{background:transparent;color:var(--primary-text-color,#192238);border-color:var(--divider-color,#cfd6df)}.danger{color:#c32929}.list{display:grid;gap:12px;margin-top:12px}.item{display:flex;align-items:center;gap:13px;border:1px solid var(--divider-color,#e4e8ef);border-radius:12px;padding:12px}.item-main{flex:1;min-width:0}.item-title{font-weight:700;overflow-wrap:anywhere}.desc{font-size:13px;white-space:pre-wrap;margin-top:5px;color:var(--secondary-text-color,#697386)}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.chip{display:inline-block;padding:4px 9px;border-radius:999px;background:var(--secondary-background-color,#eef1f6);font-size:12px}.dot{width:15px;height:15px;border-radius:50%;flex-shrink:0;border:1px solid #0002}.check{width:21px;height:21px;cursor:pointer}.done .item-title{text-decoration:line-through;opacity:.6}.field{display:grid;gap:5px;font-weight:650;font-size:14px}.field input,.field textarea,.field select{width:100%;min-height:39px;color:var(--primary-text-color,#192238);background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#cbd3de);border-radius:9px;padding:9px}.field textarea{min-height:86px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:15px 0}.full{grid-column:1/-1}.colors{display:flex;gap:8px;flex-wrap:wrap}.person-choice{display:flex;gap:7px;align-items:center;padding:6px 0}.save-success{padding:14px 17px;border-radius:12px;background:#e4f7e9;color:#195c31;font-weight:750;margin:0 0 15px;border:1px solid #a5dfb6}.notice{padding:13px 15px;border-radius:10px;background:#fff2dd;color:#6f4a0b;margin-bottom:15px}.empty{color:var(--secondary-text-color,#697386);padding:24px 0;text-align:center}.footer{margin-top:35px;text-align:center}.tag-high{color:#ba3d25}.muted{color:var(--secondary-text-color,#697386)}.calbar{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:12px 0 18px}.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.calday{min-height:104px;border:1px solid var(--divider-color,#dfe5ee);border-radius:10px;padding:6px;min-width:0;background:var(--card-background-color,#fff)}.calday.outside{opacity:.48}.daynum{font-weight:750;margin-bottom:6px}.calentry{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;border:0;border-left:4px solid #1464db;background:var(--secondary-background-color,#eef1f6);text-align:left;border-radius:5px;margin:3px 0;padding:5px;color:var(--primary-text-color,#192238);font-size:12px}.calweek{display:grid;gap:9px}.calendar-stack{display:grid;gap:7px}.calhead{font-size:12px;text-align:center;font-weight:700;padding:8px 2px;color:var(--secondary-text-color,#697386)}.child-calgrid .child-calday{min-height:64px;text-align:center}.child-cal-dot{font-size:11px;color:var(--primary-color,#1464db);font-weight:700;margin-top:4px}.caldate{font-weight:750;margin:8px 0}.calfilters{display:flex;gap:7px;flex-wrap:wrap}
       .week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px}.week-column{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:10px;min-width:0}.week-column.today{border-color:var(--primary-color,#1464db);border-width:2px}.week-card{padding:8px;margin-top:9px;background:var(--secondary-background-color,#eef1f6);border-radius:9px;border-left:4px solid #1464db;overflow-wrap:anywhere;font-size:13px}.week-card .check{width:18px;height:18px}.week-check{display:flex;gap:8px;align-items:flex-start}.week-meta{font-size:11px;opacity:.8;margin-top:4px}.week-summary{margin:10px 0 18px}.week-column h3{font-size:14px;margin:0 0 7px}.week-column .small{font-size:11px} .progress-person{border-top:1px solid var(--divider-color,#dfe5ee);padding:14px 0;display:grid;gap:8px}.progress-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}.progress-track{height:12px;background:var(--secondary-background-color,#eef1f6);border-radius:999px;overflow:hidden}.progress-fill{height:100%;border-radius:999px;transition:width .2s}.progress-person .btn{justify-self:start} 
       .child-welcome{margin-bottom:16px}.child-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}.child-stat{display:grid;gap:4px;align-content:center;border-radius:13px;background:var(--secondary-background-color,#eef1f6);padding:12px;text-align:center}.child-stat-number{font-size:24px;font-weight:800}.child-task{min-height:62px;cursor:pointer}.child-task .check{width:28px;height:28px;flex-shrink:0}.child-action{min-height:48px;margin-top:12px}
@@ -373,7 +392,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(this.data._meal_planner_available) tabs.push(["meals","🍽️ Unser Essen"]);
     if(this.data._role==="parent"){const i=tabs.findIndex(t=>t[0]==="settings");if(i>=0)tabs.splice(i,1);if(this.tab==="settings")this.tab="today";}
     tabs.forEach(([id,label])=>{
-      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id?"selected":""}`));
+      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.editBoard=null;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id?"selected":""}`));
     });page.append(nav);
     if(this.savedNotice) page.append(this.el("div","save-success",this.savedNotice));
     if(this.error) page.append(this.el("div","notice",`Hinweis: ${this.error}`));
@@ -381,7 +400,14 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     // welcome/shortcut card, so their scroll target is inserted after that card.
     if(!child) page.append(this.el("div","hub-content-start"));
     if(!this.loaded) {page.append(this.el("div","panel",this.busy?"Daten werden geladen …":"Keine Verbindung zu Family Hub. Bitte Integration prüfen."));root.append(page);return;}
-    if(child){
+    if(this.tab==="review"){this.renderReview(page);}
+    else if(this.tab==="templates"){this.renderTemplates(page);}
+    else if(this.tab==="printweek"){this.renderPrintWeek(page);}
+    else if(this.tab==="documents"){this.renderDocuments(page);}
+    else if(this.tab==="pets"){this.renderPets(page);}
+    else if(this.tab==="money"){this.renderMoney(page);}
+    else if(this.tab==="chat"){this.renderChat(page);}
+    else if(child){
       this.renderChild(page);
     }else{
       if(this.tab==="today") this.renderToday(page);
@@ -418,7 +444,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.busy=true;
     try {
       this.data=await this._hass.callWS({type:"bamlabs_family_hub/tablet_select", member_id:memberId});
-      this.editLearning=null;this.learningFilter="";this.editVacation=null;
+      this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();
       this.tab="today";
       this.error="";
       this.savedNotice="";
@@ -457,6 +483,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     dates.append(this.button("Diese Woche",()=>{this.weekAnchor=new Date();this.render();this.refreshExternalEvents();},"btn secondary"));
     dates.append(this.button("Nächste ›",()=>this.shiftWeek(7),"btn secondary"));
     controls.append(dates);
+    controls.append(this.button("🖨️ Druckansicht",()=>this.openPrintWeek(start),"btn secondary"));
     controls.append(this.el("strong",null,`${this.dateLabel(from)} – ${this.dateLabel(to)}`));
     const filter=this.el("label","field");
     filter.append(this.el("span",null,"Person"));
@@ -797,15 +824,1169 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(panel);
   }
   async refreshCockpit() {
-    if(!this.isConnected||!this.loaded||this.busy||this.tab!=="today"||this.cockpitEdit||this.childForm||this.displayMode||document.hidden||this.cockpitPending)return;
-    const cfg=this.cockpitConfig();
-    if(!cfg.enabled||(this.data._role==="child"&&!cfg.children)||!["admin","parent","child"].includes(this.data._role))return;
+    if(!this.isConnected||!this.loaded||this.busy||this.tab!=="today"||this.cockpitEdit||this.childForm||this.editBoard||this.displayMode||document.hidden||this.cockpitPending)return;
+    if(!["admin","parent","child"].includes(this.data._role))return;
     const old=this.data;this.cockpitPending=true;
-    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab==="today"&&!this.cockpitEdit&&!this.childForm){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;}this.data=result;this.render();}}
+    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab==="today"&&!this.cockpitEdit&&!this.childForm&&!this.editBoard){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();}this.data=result;this.render();}}
     catch(e){if(this.data===old&&!this.busy){if(e.code==="unauthorized"){this.externalEvents=[];this.externalSources=[];this.data={members:[],tasks:[],events:[]};this.loaded=false;}this.error="Cockpit konnte nicht aktualisiert werden: "+(e.message||String(e));this.render();}}
     finally{this.cockpitPending=false;}
   }
+  printSections() {
+    return [["events","Termine"],["tasks","Aufgaben"],["school","Schule & Kita"],["work","Dienstplan"],["birthdays","Geburtstage"],["pets","Haustieraufgaben"]];
+  }
+  resetReview() {
+    this.reviewEpoch=(this.reviewEpoch||0)+1;this.reviewView=null;this.reviewBusy=false;this.reviewError="";this.reviewOffset=0;
+  }
+  openReview() {
+    this.resetReview();this.tab="review";this.render();this.reviewCall("weekly_review",{offset:0});
+  }
+  async reviewCall(type,payload={}) {
+    if(this.reviewBusy||!this._hass)return;
+    const token=this.reviewEpoch;this.reviewBusy=true;this.reviewError="";this.render();
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.reviewEpoch||this.tab!=="review")return;
+      if(data.manager!==["admin","parent"].includes(this.data._role)||(!data.manager&&data.member_id!==this.data._member_id)){
+        this.resetReview();this.reviewError="Profil geändert. Bitte neu laden.";this.render();return;
+      }
+      this.reviewView=data;this.reviewOffset=data.offset;this.data.weekly_review_settings=data.settings;
+    }catch(e){if(token===this.reviewEpoch&&this.tab==="review"){
+      this.reviewView=null;this.reviewError=e.message||String(e);
+    }}finally{if(token===this.reviewEpoch&&this.tab==="review"){this.reviewBusy=false;this.render();}}
+  }
+  renderReviewShortcut(page,child=false) {
+    const manager=["admin","parent"].includes(this.data._role),cfg=this.data.weekly_review_settings||{};
+    if(!manager&&(!cfg.enabled||cfg.children===false||!this.data._member_id))return;
+    const card=this.el("section","panel");card.append(this.cardTitle(child?"🌟 Mein Wochenrückblick":"📊 Familien-Wochenrückblick"),this.button(cfg.enabled?"Wochenrückblick öffnen":"Wochenrückblick einrichten",()=>this.openReview()));page.append(card);
+  }
+  reviewMetrics(values,previous=null) {
+    const grid=this.el("div","review-metrics");
+    for(const [key,label,icon] of [["tasks","Aufgaben","✅"],["steps","Routine-Schritte","🌈"],["stars","Verdiente Sterne","⭐"]]){
+      const cell=this.el("div","review-metric");cell.append(this.el("span","small",icon+" "+label),this.el("strong",null,String(values[key])));
+      if(previous){
+        const delta=values[key]-previous[key],text=delta===0?"gleich viele":(delta>0?"+":"−")+Math.abs(delta);
+        cell.append(this.el("span","small","Vorher: "+previous[key]+" · "+text));
+      }
+      grid.append(cell);
+    }
+    return grid;
+  }
+  renderReviewPerson(container,p,d) {
+    const card=this.el("section","review-person");card.append(this.el("h3",null,(p.avatar||"🙂")+" "+p.name));
+    card.append(this.reviewMetrics(p.totals,p.previous));
+    const days=this.el("div","review-days");
+    const scale=Math.max(1,...p.days.map(day=>day.counts?day.counts.tasks+day.counts.steps:0));
+    const labels=["Mo","Di","Mi","Do","Fr","Sa","So"];
+    p.days.forEach((day,i)=>{
+      const column=this.el("div","review-day"),count=day.counts?day.counts.tasks+day.counts.steps:0;
+      column.append(this.el("span","small",labels[i]));
+      const track=this.el("div","review-track");const bar=this.el("div","review-bar");
+      bar.style.height=day.counts?Math.round(count/scale*100)+"%":"0";
+      track.append(bar);track.setAttribute("aria-label",this.dateLabel(day.date)+": "+(day.counts?count+" Abschlüsse":"Noch nicht vergangen"));
+      column.append(track,this.el("strong",null,day.counts?String(count):"–"));days.append(column);
+    });
+    card.append(this.el("p","small","Aufgaben und Routine-Schritte je Tag"),days);
+    card.append(this.el("p","small",p.active_days+" "+(p.active_days===1?"Tag":"Tage")+" mit dokumentierten Abschlüssen"));
+    const highlights=this.el("div","review-highlights");
+    const titles={tasks:"✅ Aufgaben geschafft",routines:"🌈 Routinen gemeistert",stars:"⭐ Sterne gesammelt",regular:"🌟 An mindestens 3 Tagen aktiv"};
+    for(const key of p.highlights||[])if(titles[key])highlights.append(this.el("span","review-highlight",titles[key]));
+    if(!p.highlights?.length)highlights.append(this.el("p","small","Noch keine gespeicherten Abschlüsse in diesem Zeitraum. Jeder kleine Schritt zählt."));
+    card.append(highlights);container.append(card);
+  }
+  renderReviewSettings(card,d) {
+    const cfg=d.settings;
+    const details=this.el("details");details.open=!cfg.enabled;details.append(this.el("summary",null,"Wochenrückblick einstellen"));
+    const form=this.el("form","formgrid");
+    const checks={};
+    for(const [key,label] of [["enabled","Wochenrückblick aktivieren"],["children","Persönlichen Rückblick in der Kinderansicht anzeigen"],["family_goal","Gemeinsames Familienziel anzeigen"]]){
+      const l=this.el("label","person-choice full"),c=this.el("input");c.type="checkbox";c.checked=cfg[key]===true;checks[key]=c;l.append(c,this.el("span",null,label));form.append(l);
+    }
+    form.append(this.moneySaveButton("Einstellungen speichern"));
+    this.petFormSubmit(form,()=>this.reviewCall("weekly_review_settings_save",Object.fromEntries(Object.entries(checks).map(([k,c])=>[k,c.checked]))));
+    details.append(form);card.append(details);
+  }
+  renderReview(page) {
+    const card=this.el("section","panel");card.append(this.cardTitle("📊 Wochenrückblick"));
+    const actions=this.el("div","actions");actions.append(this.button("← Zur Startseite",()=>{this.resetReview();this.tab="today";this.render();},"btn secondary"),
+      this.button("↻ Aktualisieren",()=>this.reviewCall("weekly_review",{offset:this.reviewOffset}),"btn secondary"));card.append(actions);
+    if(this.reviewError)card.append(this.el("div","notice",this.reviewError));
+    const d=this.reviewView;
+    if(!d){card.append(this.el("p","small",this.reviewBusy?"Rückblick wird geladen …":"Kein Rückblick verfügbar."));page.append(card);return;}
+    if(d.manager)this.renderReviewSettings(card,d);
+    if(!d.settings.enabled){page.append(card);return;}
+    const nav=this.el("div","actions");
+    const older=this.button("‹ Vorwoche",()=>this.reviewCall("weekly_review",{offset:d.offset+1}),"btn secondary");older.disabled=this.reviewBusy||d.offset>=8;
+    const newer=this.button("Nächste Woche ›",()=>this.reviewCall("weekly_review",{offset:d.offset-1}),"btn secondary");newer.disabled=this.reviewBusy||d.offset<=0;
+    nav.append(older,this.button("Diese Woche",()=>this.reviewCall("weekly_review",{offset:0}),"btn secondary"),newer);card.append(nav);
+    card.append(this.el("h3",null,this.dateLabel(d.start)+" – "+this.dateLabel(d.end)));
+    card.append(this.el("p","small",(d.through!==d.end?"Stand bis "+this.dateLabel(d.through)+" · ":"")+"Vergleich: "+this.dateLabel(d.previous_start)+" – "+this.dateLabel(d.previous_through)));
+    if(d.manager){card.append(this.el("h3",null,"Gemeinsam geschafft"),this.reviewMetrics(d.total));}
+    if(d.goal){
+      const goal=this.el("section","review-person");goal.append(this.el("h3",null,"🤝 Gemeinsames Familienziel"));
+      const progress=this.el("progress");progress.max=Math.max(1,d.goal.goal);progress.value=Math.min(d.goal.count,d.goal.goal);progress.style.width="100%";progress.setAttribute("aria-label","Gemeinsames Familienziel");
+      goal.append(progress,this.el("p","small",d.goal.count+" von "+d.goal.goal+" gemeinsamen Abschlüssen"));
+      if(d.goal.reward_title)goal.append(this.el("div",null,(d.goal.reward_emoji||"🎁")+" "+d.goal.reward_title));
+      if(d.goal.reward_unlocked)goal.append(this.el("strong",null,d.goal.reward_claimed?"Gemeinsame Belohnung bereits abgeholt!":"Gemeinsam erreicht!"));
+      if(d.manager)goal.append(this.button("Familienziel verwalten",()=>{this.resetReview();this.tab="familystats";this.render();},"btn secondary"));
+      card.append(goal);
+    }else if(d.manager&&d.offset===0&&d.settings.family_goal){
+      const goal=this.el("section","review-person");goal.append(this.el("h3",null,"🤝 Gemeinsames Familienziel"),
+        this.el("p","small","Noch kein gemeinsames Familienziel aktiviert."),
+        this.button("Familienziel einrichten",()=>{this.resetReview();this.tab="familystats";this.render();},"btn secondary"));
+      card.append(goal);
+    }
+    const grid=this.el("div","review-grid");
+    for(const p of d.profiles)this.renderReviewPerson(grid,p,d);
+    if(!d.profiles.length)grid.append(this.el("p","small","Noch keine Familienprofile vorhanden."));
+    card.append(grid);
+    card.append(this.el("p","small","Nur gespeicherte Erledigungen und verdiente Sterne werden gezählt. Frühere oder gelöschte Aufzeichnungen können fehlen. Der Vergleich nutzt die gleichen Kalendertage aus der Vorwoche; heute kann noch unvollständig sein. Highlights sind keine zusätzlichen Sterne oder Belohnungen."));
+    page.append(card);
+  }
+
+  resetTemplates() {
+    this.templateEpoch=(this.templateEpoch||0)+1;this.templateView=null;this.templateBusy=false;this.templateError="";this.templateNotice="";
+    this.templateDraft=null;this.templateApply=null;
+  }
+  openTemplates() {
+    this.resetTemplates();this.tab="templates";this.render();this.templateCall("task_template_state");
+  }
+  templateNonce(){return globalThis.crypto?.randomUUID?.()||Date.now()+"-"+Math.random().toString(36).slice(2);}
+  templateErrorText(message) {
+    this.templateError=message;const n=this.shadowRoot?.querySelector(".template-error");
+    if(n){n.textContent=message;n.style.display=message?"":"none";}else this.render();
+  }
+  async templateCall(type,payload={}) {
+    if(this.templateBusy||!this._hass)return;
+    const token=this.templateEpoch,origin=this.data;this.templateBusy=true;
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.templateEpoch||this.tab!=="templates"){
+        if(data.tasks&&this.data===origin&&["admin","parent"].includes(this.data._role)){this.data.tasks=data.tasks;this.render();}
+        return;
+      }
+      if(!["admin","parent"].includes(this.data._role)){this.resetTemplates();this.templateError="Profil geändert. Bitte neu laden.";this.render();return;}
+      if(data.tasks){this.data.tasks=data.tasks;delete data.tasks;}
+      this.templateView=data;this.data.task_templates_enabled=data.enabled;this.templateError="";
+      if(payload.action==="apply"){
+        this.templateNotice=data.duplicate?data.created+" Aufgaben wurden bereits übernommen – keine Doppelbuchung.":data.created+" Aufgaben angelegt.";
+        this.templateApply=null;
+      }else if(payload.action==="save"){this.templateDraft=null;this.templateNotice="Vorlage gespeichert.";}
+      else if(payload.action==="delete"){this.templateDraft=null;this.templateApply=null;this.templateNotice="Vorlage gelöscht. Bereits angelegte Aufgaben bleiben erhalten.";}
+      else if(payload.action==="settings"&&!data.enabled){this.templateDraft=null;this.templateApply=null;}
+      this.templateBusy=false;this.render();
+    }catch(e){if(token===this.templateEpoch&&this.tab==="templates"){
+      if(e.code==="unauthorized"){this.resetTemplates();this.templateError=e.message||String(e);this.render();}
+      else this.templateErrorText(e.message||String(e));
+    }}finally{if(token===this.templateEpoch)this.templateBusy=false;}
+  }
+  templateAction(payload){return this.templateCall("task_template_action",payload);}
+  templateBlank(){return {title:"",description:"",offset:0,points:0,priority:"normal",repeat:"none"};}
+  startTemplateEdit(t=null,copy=false) {
+    this.templateApply=null;this.templateError="";this.templateNotice="";
+    this.templateDraft={id:copy?"":t?.id||"",revision:copy?0:t?.revision||0,name:t?(copy?t.name+" – Kopie":t.name):"",
+      rows:t?t.rows.map(r=>({...r})):[this.templateBlank()],client_id:this.templateNonce()};
+    this.render();
+  }
+  startTemplateApply(t) {
+    this.templateDraft=null;this.templateError="";this.templateNotice="";
+    const base=this.cockpitDate(new Date()).day;
+    this.templateApply={template_id:t.id,revision:t.revision,name:t.name,base:this.isoDate(base),client_id:this.templateNonce(),
+      rows:t.rows.map((r,index)=>({...r,index,enabled:true,due:this.isoDate(this.addDays(base,r.offset)),assignees:[]}))};
+    this.render();
+  }
+  templateBindField(label,type,value,change,min=null,max=null) {
+    const field=this.input(label,type,value===0?"0":value,"template_field"),input=field.querySelector("input");
+    if(min!==null)input.min=String(min);if(max!==null){if(type==="number")input.max=String(max);else input.maxLength=max;}
+    if(type==="number")input.step="1";
+    input.addEventListener("input",()=>change(type==="number"?(input.value===""?null:Number(input.value)):input.value));return {field,input};
+  }
+  renderTemplateEdit(parent) {
+    const d=this.templateDraft;
+    const card=this.el("section","template-card");card.append(this.el("h3",null,d.id?"Vorlage bearbeiten":"Eigene Vorlage anlegen"));
+    const form=this.el("form","formgrid");
+    const name=this.templateBindField("Name der Vorlage","text",d.name,v=>d.name=v,null,80);name.input.required=true;form.append(name.field);
+    const list=this.el("div","full");
+    d.rows.forEach((r,i)=>{
+      const row=this.el("section","template-row");row.append(this.el("strong",null,"Aufgabe "+(i+1)));
+      const grid=this.el("div","formgrid");
+      const title=this.templateBindField("Aufgabe","text",r.title,v=>r.title=v,null,160);title.input.required=true;
+      const desc=this.templateBindField("Beschreibung (optional)","text",r.description,v=>r.description=v,null,1500);
+      const offset=this.templateBindField("Tage nach Startdatum","number",r.offset,v=>r.offset=v,0,365);offset.input.required=true;
+      const points=this.templateBindField("Sterne","number",r.points,v=>r.points=v,0,100);points.input.required=true;
+      const priority=this.petSelect("Priorität",[["normal","Normal"],["high","Hoch"],["low","Niedrig"]],r.priority);
+      priority.input.addEventListener("change",()=>r.priority=priority.input.value);
+      const repeat=this.petSelect("Wiederholung",[["none","Einmalig"],["daily","Täglich"],["weekly","Wöchentlich"],["biweekly","Alle zwei Wochen"],["monthly","Monatlich"],["yearly","Jährlich"]],r.repeat);
+      repeat.input.addEventListener("change",()=>r.repeat=repeat.input.value);
+      grid.append(title.field,desc.field,offset.field,points.field,priority.field,repeat.field);row.append(grid);
+      const act=this.el("div","actions");
+      if(i>0)act.append(this.button("↑ Nach oben",()=>{[d.rows[i-1],d.rows[i]]=[d.rows[i],d.rows[i-1]];this.render();},"btn secondary"));
+      if(i<d.rows.length-1)act.append(this.button("↓ Nach unten",()=>{[d.rows[i+1],d.rows[i]]=[d.rows[i],d.rows[i+1]];this.render();},"btn secondary"));
+      if(d.rows.length>1)act.append(this.button("Entfernen",()=>{d.rows.splice(i,1);this.render();},"btn secondary danger"));
+      row.append(act);list.append(row);
+    });
+    form.append(list);
+    const acts=this.el("div","actions full");
+    if(d.rows.length<40)acts.append(this.button("+ Aufgabe hinzufügen",()=>{d.rows.push(this.templateBlank());this.render();},"btn secondary"));
+    acts.append(this.moneySaveButton("Vorlage speichern"),this.button("Abbrechen",()=>{this.templateDraft=null;this.render();},"btn secondary"));form.append(acts);
+    this.petFormSubmit(form,()=>this.templateAction({action:"save",template_id:d.id,revision:d.revision,client_id:d.client_id,name:d.name,rows:d.rows}));
+    card.append(form);parent.append(card);
+  }
+  renderTemplateApply(parent) {
+    const d=this.templateApply,people=this.templateView.people;
+    const card=this.el("section","template-card");card.append(this.el("h3",null,d.name+" – Aufgaben übernehmen"));
+    card.append(this.el("p","small","Wähle die Aufgaben und stelle Fälligkeit, Sterne und Personen ein. Ohne Person bleibt die Aufgabe allgemein und ist nur für Eltern verwaltbar."));
+    const controls=this.el("div","formgrid");
+    const base=this.templateBindField("Startdatum","date",d.base,v=>d.base=v);base.input.required=true;
+    controls.append(base.field,this.button("Datum auf alle Aufgaben anwenden",()=>{
+      if(!d.base||!/^\d{4}-\d{2}-\d{2}$/.test(d.base)){this.templateErrorText("Bitte ein gültiges Startdatum auswählen.");return;}
+      for(const row of d.rows)row.due=this.isoDate(this.addDays(new Date(d.base+"T12:00:00"),row.offset));this.render();
+    },"btn secondary"));
+    const person=this.petSelect("Person für alle Aufgaben",[["","Ohne Zuordnung"],...people.map(p=>[p.id,p.name])],"");
+    controls.append(person.field,this.button("Person auf alle anwenden",()=>{for(const r of d.rows)r.assignees=person.input.value?[person.input.value]:[];this.render();},"btn secondary"));
+    card.append(controls);
+    const form=this.el("form","formgrid");
+    for(const r of d.rows){
+      const row=this.el("section","template-row full"),line=this.el("label","person-choice");
+      const on=this.el("input");on.type="checkbox";on.checked=r.enabled;line.append(on,this.el("strong",null,r.title));row.append(line);
+      if(r.description)row.append(this.el("p","small",r.description));
+      if(r.repeat!=="none")row.append(this.el("p","small","Wiederholung: "+({daily:"Täglich",weekly:"Wöchentlich",biweekly:"Alle zwei Wochen",monthly:"Monatlich",yearly:"Jährlich"}[r.repeat]||r.repeat)));
+      const fields=this.el("div","formgrid");
+      const due=this.templateBindField("Fällig am","date",r.due,v=>r.due=v);
+      const points=this.templateBindField("Sterne","number",r.points,v=>r.points=v,0,100);
+      fields.append(due.field,points.field);
+      const assigned=this.el("div","full");assigned.append(this.el("strong",null,"Zuständig"));
+      const checks=[];
+      for(const p of people){
+        const label=this.el("label","person-choice"),c=this.el("input");c.type="checkbox";c.checked=r.assignees.includes(p.id);
+        c.addEventListener("change",()=>{const set=new Set(r.assignees);if(c.checked)set.add(p.id);else set.delete(p.id);r.assignees=[...set];});
+        label.append(c,this.el("span",null,p.name));assigned.append(label);checks.push(c);
+      }
+      fields.append(assigned);row.append(fields);
+      const sync=()=>{r.enabled=on.checked;fields.style.display=r.enabled?"":"none";due.input.required=r.enabled;points.input.required=r.enabled;
+        for(const c of [due.input,points.input,...checks])c.disabled=!r.enabled;};
+      on.addEventListener("change",sync);sync();form.append(row);
+    }
+    const actions=this.el("div","actions full");actions.append(this.moneySaveButton("Ausgewählte Aufgaben anlegen"),
+       this.button("Abbrechen",()=>{this.templateApply=null;this.render();},"btn secondary"));form.append(actions);
+    this.petFormSubmit(form,()=>{
+      const items=d.rows.filter(r=>r.enabled).map(r=>({index:r.index,due:r.due,points:r.points,assignees:r.assignees}));
+      if(!items.length)throw Error("Bitte mindestens eine Aufgabe auswählen.");
+      return this.templateAction({action:"apply",template_id:d.template_id,revision:d.revision,client_id:d.client_id,items});
+    });
+    card.append(form);parent.append(card);
+  }
+  renderTemplates(page) {
+    const card=this.el("section","panel");card.append(this.cardTitle("📋 Aufgaben-Vorlagen"));
+    const actions=this.el("div","actions");actions.append(this.button("← Zu den Aufgaben",()=>{this.resetTemplates();this.tab="tasks";this.render();},"btn secondary"),
+      this.button("↻ Aktualisieren",()=>{this.templateDraft=null;this.templateApply=null;this.templateNotice="";this.templateCall("task_template_state");},"btn secondary"));card.append(actions);
+    const error=this.el("div","notice template-error",this.templateError||"");error.style.display=this.templateError?"":"none";card.append(error);
+    if(this.templateNotice)card.append(this.el("div","save-success",this.templateNotice));
+    const d=this.templateView;
+    if(!d){card.append(this.el("p","small",this.templateError?"Keine Berechtigung oder Verbindung.":"Vorlagen werden geladen …"));page.append(card);return;}
+    card.append(this.button(d.enabled?"Aufgabenvorlagen deaktivieren":"Aufgabenvorlagen aktivieren",()=>this.templateAction({action:"settings",enabled:!d.enabled}),"btn secondary"));
+    if(!d.enabled){page.append(card);return;}
+    if(this.templateDraft)this.renderTemplateEdit(card);
+    else if(this.templateApply)this.renderTemplateApply(card);
+    else{
+      card.append(this.button("+ Eigene Vorlage erstellen",()=>this.startTemplateEdit()));
+      for(const [label,builtin] of [["Meine Vorlagen",false],["Vorgefertigte Vorlagen",true]]){
+        card.append(this.el("h3",null,label));
+        const list=this.el("div","template-grid");
+        const items=d.templates.filter(t=>!!t.builtin===builtin);
+        if(!items.length)list.append(this.el("p","small","Noch keine eigenen Vorlagen."));
+        for(const t of items){
+          const tile=this.el("section","template-card");tile.append(this.el("h3",null,t.name),this.el("p","small",t.rows.length+" Aufgaben"));
+          const detail=this.el("details");detail.append(this.el("summary",null,"Aufgaben anzeigen"));
+          for(const row of t.rows)detail.append(this.el("div","small",row.title+(row.offset?" · Tag +"+row.offset:"")+(row.points?" · "+row.points+" Sterne":"")));
+          tile.append(detail);
+          const act=this.el("div","actions");act.append(this.button("Übernehmen",()=>this.startTemplateApply(t)),this.button("Kopieren",()=>this.startTemplateEdit(t,true),"btn secondary"));
+          if(!builtin)act.append(this.button("Bearbeiten",()=>this.startTemplateEdit(t),"btn secondary"),
+            this.button("Löschen",()=>{if(confirm("Nur die Vorlage löschen? Angelegte Aufgaben bleiben erhalten."))this.templateAction({action:"delete",template_id:t.id,revision:t.revision});},"btn secondary danger"));
+          tile.append(act);list.append(tile);
+        }
+        card.append(list);
+      }
+    }
+    card.append(this.el("p","small","Übernommene Aufgaben sind normale Family-Hub-Aufgaben. Eine spätere Änderung oder Löschung der Vorlage verändert bereits angelegte Aufgaben nicht."));
+    page.append(card);
+  }
+
+  resetPrintWeek() {
+    this.printEpoch=(this.printEpoch||0)+1;this.printSnapshot=null;this.printExternal=[];this.printBusy=false;this.printError="";this.printExternalError="";
+  }
+  openPrintWeek(anchor=this.cockpitDate(new Date()).day) {
+    this.resetPrintWeek();this.printAnchor=this.monday(anchor);this.printPrefs={events:true,tasks:true,school:true,work:true,birthdays:true,pets:false,external:false,completed:false,shared:true};
+    this.printPeople=null;this.printFormat="grid";this.tab="printweek";this.render();this.loadPrintWeek();
+  }
+  async loadPrintWeek() {
+    if(!this._hass||this.tab!=="printweek")return;
+    const token=++this.printEpoch,from=this.isoDate(this.printAnchor),to=this.isoDate(this.addDays(this.printAnchor,6));
+    this.printSnapshot=null;this.printExternal=[];this.printExternalError="";this.printError="";this.printBusy=true;this.render();
+    try {
+      const snapshot=await this._hass.callWS({type:"bamlabs_family_hub/print_week",start:from});
+      if(token!==this.printEpoch||this.tab!=="printweek")return;
+      if(snapshot.start!==from||snapshot.end!==to)throw Error("Falscher Zeitraum");
+      if(this.printPrefs.events&&this.printPrefs.external&&snapshot.data.external_calendars?.length){
+        try {
+          const result=await this._hass.callWS({type:"bamlabs_family_hub/calendar_events",start:from,end:to});
+          if(token!==this.printEpoch||this.tab!=="printweek")return;
+          this.printExternal=result.events||[];
+        }catch(e){if(token!==this.printEpoch||this.tab!=="printweek")return;
+          if(e.code==="unauthorized")throw e;
+          this.printExternalError="Externe Kalender konnten nicht geladen werden. Der Ausdruck enthält nur interne Termine.";
+        }
+      }
+      if(token!==this.printEpoch||this.tab!=="printweek")return;
+      this.printSnapshot=snapshot;
+    }catch(e){if(token===this.printEpoch&&this.tab==="printweek"){this.printError=e.message||String(e);this.printSnapshot=null;}}
+    finally{if(token===this.printEpoch&&this.tab==="printweek"){this.printBusy=false;this.render();}}
+  }
+  shiftPrintWeek(days) {
+    this.printAnchor=this.addDays(this.printAnchor,days);this.loadPrintWeek();
+  }
+  printExternalDate(value) {
+    if(!value)return {date:"",time:""};
+    if(value.length===10)return {date:value,time:""};
+    if(!/(?:Z|[+-]\d\d:\d\d)$/.test(value))return {date:value.slice(0,10),time:value.slice(11,16)};
+    try {
+      const fmt=new Intl.DateTimeFormat("en-CA",{timeZone:this._hass?.config?.time_zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+      const p=Object.fromEntries(fmt.formatToParts(new Date(value)).map(x=>[x.type,x.value]));
+      return {date:p.year+"-"+p.month+"-"+p.day,time:p.hour+":"+p.minute};
+    }catch(e){return {date:value.slice(0,10),time:value.slice(11,16)};}
+  }
+  buildPrintWeek(snapshot,prefs,selected,external=[]) {
+    const data=snapshot.data,people=data.members||[],all=new Set(people.map(m=>m.id));
+    const picked=new Set(selected===null?all:selected.filter(id=>all.has(id)));
+    const visible=ids=>ids?.length?ids.some(id=>picked.has(id)):!!prefs.shared;
+    const names=ids=>(ids||[]).filter(id=>picked.has(id)).map(id=>people.find(m=>m.id===id)?.name).filter(Boolean).join(", ");
+    const context=Object.create(this);context.data=data;context.externalEvents=[];context.tab="printweek";
+    const days=Array.from({length:7},(_,i)=>{const date=this.addDays(new Date(snapshot.start+"T12:00:00"),i);
+      return {date:this.isoDate(date),label:date.toLocaleDateString("de-AT",{weekday:"long",day:"numeric",month:"numeric"}),rows:[]};});
+    const add=(day,kind,title,who="",time="",done=false)=>{day.rows.push({kind,title,who,time,done});};
+    let events=prefs.events?context.occurrences(snapshot.start,snapshot.end):[];
+    if(prefs.events&&prefs.external){
+      for(const ext of external){
+        if(!ext.start||!ext.end)continue;
+        const start=this.printExternalDate(ext.start),end=this.printExternalDate(ext.end);
+        if(!start.date||!end.date)continue;
+        let last=end.date;
+        if(last>start.date&&(ext.all_day||end.time==="00:00"))last=this.isoDate(this.addDays(new Date(last+"T12:00:00"),-1));
+        const assigned=data.calendar_members?.[ext.calendar];
+        events.push({start:start.date,end:last,time:ext.all_day?"":start.time,event:{title:ext.title||"Termin",members:assigned?[assigned]:[],external:true}});
+      }
+    }
+    const catOrder=this.printSections().map(([k])=>k);
+    for(const day of days){
+      const iso=day.date,date=new Date(iso+"T12:00:00"),weekday=(date.getDay()+6)%7;
+      if(prefs.events)for(const e of events){
+        if(e.start<=iso&&e.end>=iso&&visible(e.event.members))add(day,"events",e.event.title,names(e.event.members),e.start===iso?e.time:"");
+      }
+      if(prefs.tasks)for(const t of data.tasks||[]){
+        if(t.due!==iso||!visible(t.assignees))continue;
+        const assignees=(t.assignees||[]).filter(id=>picked.has(id));
+        if(t.assignees?.length){
+          for(const id of assignees){const complete=context.completedFor(t,id);if(prefs.completed||!complete)add(day,"tasks",t.title,names([id]),"",complete);}
+        }else if(prefs.completed||!t.done)add(day,"tasks",t.title,"","",!!t.done);
+      }
+      for(const person of people.filter(m=>picked.has(m.id))){
+        if(prefs.school&&person.role!=="parent"){
+          const absence=context.schoolAbsenceFor(person.id,iso);
+          if(absence){const labels={holiday:"Ferien",illness:"Abwesend",free:"Schulfrei / Feiertag",other:"Abwesend"};add(day,"school",labels[absence.kind]||"Abwesend",person.name);}
+          else for(const e of data.school_plan||[]){if(e.member_id===person.id&&Number(e.weekday)===weekday)add(day,"school",e.title,person.name,e.time?(e.time+(e.end_time?"–"+e.end_time:"")):"");}
+        }
+        if(prefs.work&&person.role==="parent"){
+          for(const e of context.workForDate(person.id,date)){
+            const label={vacation:"Urlaub",sick:"Abwesend",free:"Frei"}[e.kind]||e.title||"Dienst";
+            add(day,"work",label,person.name,e.time?(e.time+(e.end_time?"–"+e.end_time:"")):"");
+          }
+        }
+        if(prefs.birthdays){const birthday=context.birthdayDays(person,date);if(birthday?.days===0)add(day,"birthdays","Geburtstag",person.name);}
+      }
+      if(prefs.pets)for(const t of snapshot.pets||[]){if(t.date===iso&&visible(t.assignees)&&(prefs.completed||!t.completed))add(day,"pets",t.pet_name+" – "+t.name,names(t.assignees),t.clock,!!t.completed);}
+      day.rows.sort((a,b)=>catOrder.indexOf(a.kind)-catOrder.indexOf(b.kind)||a.time.localeCompare(b.time)||a.title.localeCompare(b.title));
+    }
+    return {start:snapshot.start,end:snapshot.end,days,sections:this.printSections().filter(([key])=>prefs[key]),people:people.filter(m=>picked.has(m.id)).map(m=>m.name)};
+  }
+  appendPrintContent(doc,root,model,format,warning="") {
+    const make=(tag,cls,value)=>{const e=doc.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
+    const heading=make("header","fh-print-heading");
+    heading.append(make("h1",null,"Unsere Familienwoche"),make("p",null,this.dateLabel(model.start)+" – "+this.dateLabel(model.end)),
+      make("p","fh-print-meta",model.people.join(", ")||"Nur allgemeine Einträge"));
+    if(warning)heading.append(make("p","fh-print-warning",warning));
+    root.append(heading);
+    const grid=make("div","fh-print-grid"+(format==="list"?" fh-print-list":""));
+    for(const day of model.days){
+      const col=make("section","fh-print-day");col.append(make("h2",null,day.label));
+      for(const [key,label] of model.sections){
+        const entries=day.rows.filter(r=>r.kind===key);if(!entries.length)continue;
+        const group=make("div","fh-print-group");group.append(make("h3","fh-print-cat fh-print-"+key,label));
+        for(const row of entries){
+          const item=make("div","fh-print-entry");
+          if(row.time)item.append(make("div","fh-print-time",row.time));
+          const title=(row.kind==="tasks"||row.kind==="pets"?(row.done?"☑ ":"□ "):"")+row.title;
+          item.append(make("div",row.done?"fh-print-done":"",title));
+          if(row.who)item.append(make("div","fh-print-who",row.who));
+          group.append(item);
+        }
+        col.append(group);
+      }
+      if(!day.rows.length)col.append(make("p","fh-print-empty","Keine Einträge"));
+      grid.append(col);
+    }
+    root.append(grid);
+    root.append(make("p","fh-print-meta","Family Hub · Druckstand ohne automatische Aktualisierung"));
+  }
+  openPrintDialog(model) {
+    if(!model||this.printBusy||!["admin","parent"].includes(this.data._role))return;
+    const win=window.open("","_blank");
+    if(!win){this.printError="Druckfenster blockiert. Bitte Pop-ups für Home Assistant erlauben.";this.render();return;}
+    win.opener=null;
+    const doc=win.document;doc.title="Familienwoche "+model.start;
+    const style=doc.createElement("style");style.textContent=this.printStyle(this.printFormat,true);doc.head.append(style);
+    const toolbar=doc.createElement("div");toolbar.className="fh-print-toolbar";
+    const button=doc.createElement("button");button.textContent="Drucken / Als PDF speichern";button.addEventListener("click",()=>win.print());toolbar.append(button);doc.body.append(toolbar);
+    this.appendPrintContent(doc,doc.body,model,this.printFormat,this.printExternalError);
+  }
+  printStyle(format,standalone=false) {
+    return `
+    .fh-print-preview{background:#fff;color:#17233a;padding:14px;border:1px solid #cbd5e1;border-radius:10px;overflow-wrap:anywhere}
+    .fh-print-heading h1{font-size:24px;margin:0 0 6px}.fh-print-heading p{margin:2px 0 8px}.fh-print-meta{font-size:11px;color:#475569}
+    .fh-print-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;align-items:start}
+    .fh-print-day{border:1px solid #cbd5e1;border-radius:7px;min-width:0;padding:7px;overflow-wrap:anywhere}
+    .fh-print-day h2{font-size:13px;margin:0 0 8px;padding:7px 3px;border-bottom:1px solid #94a3b8;color:#1e3a5f}
+    .fh-print-group{margin:0 0 8px}.fh-print-cat{font-size:11px;font-weight:700;color:#1e3a5f;background:#e8eef5;padding:4px;margin:0 0 3px;border-left:3px solid #64748b}
+    .fh-print-events{border-color:#2563eb}.fh-print-tasks{border-color:#15803d}.fh-print-school{border-color:#ea580c}.fh-print-work{border-color:#7c3aed}.fh-print-birthdays{border-color:#db2777}.fh-print-pets{border-color:#0891b2}
+    .fh-print-entry{font-size:11px;padding:4px 2px;border-bottom:1px solid #e2e8f0;break-inside:avoid}
+    .fh-print-time{font-size:10px;font-weight:700}.fh-print-who{font-size:10px;color:#475569}.fh-print-done{text-decoration:line-through;color:#475569}.fh-print-empty{font-size:11px;color:#64748b}
+    .fh-print-list{display:block}.fh-print-list .fh-print-day{margin-bottom:10px}.fh-print-list .fh-print-group{break-inside:auto}.fh-print-list .fh-print-entry{font-size:13px}
+    .fh-print-warning{border:1px solid #9a3412;padding:6px;color:#9a3412;font-size:12px}
+    @media screen and (max-width:950px){.fh-print-grid:not(.fh-print-list){grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media screen and (max-width:520px){.fh-print-grid:not(.fh-print-list){grid-template-columns:1fr}}
+    ${standalone?`body{font-family:Arial,sans-serif;color:#17233a;background:#fff;margin:16px;box-sizing:border-box}*{box-sizing:border-box}.fh-print-toolbar{margin-bottom:16px}.fh-print-toolbar button{font:inherit;padding:9px 14px;cursor:pointer}
+    @page{size:A4 ${format==="list"?"portrait":"landscape"};margin:9mm}
+    @media print{body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.fh-print-toolbar{display:none}.fh-print-grid:not(.fh-print-list){display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.fh-print-day{padding:5px;border-radius:0}.fh-print-heading h1{font-size:20px}.fh-print-day h2,.fh-print-cat{break-after:avoid}.fh-print-entry{break-inside:avoid}.fh-print-list .fh-print-day h2{break-after:avoid}}`:""}
+    `;
+  }
+  renderPrintWeek(page) {
+    const panel=this.el("section","panel");panel.append(this.cardTitle("🖨️ Familienwoche zum Drucken"));
+    const controls=this.el("div","actions");
+    controls.append(this.button("← Wochenplan",()=>{this.resetPrintWeek();this.tab="week";this.render();this.refreshExternalEvents();},"btn secondary"),
+      this.button("‹ Vorwoche",()=>this.shiftPrintWeek(-7),"btn secondary"),
+      this.button("Diese Woche",()=>{this.printAnchor=this.monday(this.cockpitDate(new Date()).day);this.loadPrintWeek();},"btn secondary"),
+      this.button("Nächste Woche ›",()=>this.shiftPrintWeek(7),"btn secondary"),
+      this.button("↻ Aktualisieren",()=>this.loadPrintWeek(),"btn secondary"));panel.append(controls);
+    panel.append(this.el("strong",null,this.dateLabel(this.isoDate(this.printAnchor))+" – "+this.dateLabel(this.isoDate(this.addDays(this.printAnchor,6)))));
+    if(this.printError)panel.append(this.el("div","notice",this.printError));
+    if(this.printBusy||!this.printSnapshot){panel.append(this.el("p","small",this.printBusy?"Wochenplan wird geladen …":"Keine Vorschau verfügbar."));page.append(panel);return;}
+    const snap=this.printSnapshot;
+    const choices=this.el("div","formgrid");
+    const sections=this.el("div","full");sections.append(this.el("h3",null,"Bereiche auswählen"));
+    const checkbox=(parent,label,checked,change)=>{const line=this.el("label","person-choice"),c=this.el("input");c.type="checkbox";c.checked=checked;line.append(c,this.el("span",null,label));c.addEventListener("change",()=>change(c.checked));parent.append(line);return c;};
+    for(const [key,label] of this.printSections())checkbox(sections,label,this.printPrefs[key],v=>{this.printPrefs[key]=v;if(key==="events"&&v&&this.printPrefs.external)this.loadPrintWeek();else this.render();});
+    checkbox(sections,"Externe HA-Kalender (optional)",this.printPrefs.external,v=>{this.printPrefs.external=v;if(this.printPrefs.events)this.loadPrintWeek();else this.render();});
+    checkbox(sections,"Erledigte Aufgaben mitdrucken",this.printPrefs.completed,v=>{this.printPrefs.completed=v;this.render();});
+    checkbox(sections,"Allgemeine Einträge ohne Person",this.printPrefs.shared,v=>{this.printPrefs.shared=v;this.render();});choices.append(sections);
+    const persons=this.el("div","full");persons.append(this.el("h3",null,"Familienmitglieder"));
+    persons.append(this.button("Alle auswählen",()=>{this.printPeople=null;this.render();},"btn secondary"),this.button("Keine auswählen",()=>{this.printPeople=[];this.render();},"btn secondary"));
+    for(const m of snap.data.members)checkbox(persons,m.name,this.printPeople===null||this.printPeople.includes(m.id),v=>{
+      const set=new Set(this.printPeople===null?snap.data.members.map(m=>m.id):this.printPeople);if(v)set.add(m.id);else set.delete(m.id);this.printPeople=[...set];this.render();
+    });choices.append(persons);
+    const format=this.petSelect("Drucklayout",[["grid","Wochenraster · A4 quer"],["list","Tagesliste · A4 hoch"]],this.printFormat);
+    format.input.addEventListener("change",()=>{this.printFormat=format.input.value;this.render();});choices.append(format.field);panel.append(choices);
+    const model=this.buildPrintWeek(snap,this.printPrefs,this.printPeople,this.printExternal);
+    panel.append(this.button("🖨️ Druckfenster öffnen / PDF",()=>this.openPrintDialog(model)));
+    if(this.printExternalError)panel.append(this.el("div","notice",this.printExternalError));
+    panel.append(this.el("p","small","Wiederholende Familienaufgaben werden nur mit bereits angelegter Fälligkeit angezeigt. Haustierpläne werden für die Woche berechnet. Bei vielen Einträgen die Tagesliste wählen. Im Druckdialog kannst du als PDF speichern."));
+    const preview=this.el("div","fh-print-preview");const style=this.el("style");style.textContent=this.printStyle(this.printFormat);preview.append(style);
+    this.appendPrintContent(document,preview,model,this.printFormat);panel.append(preview);page.append(panel);
+  }
+
+  resetDocuments() {
+    this.documentEpoch=(this.documentEpoch||0)+1;this.documentView=null;this.documentBusy=false;this.documentError="";
+    this.documentSearch="";this.documentCategory="all";this.documentFilter="active";
+  }
+  openDocuments() {
+    this.resetDocuments();this.tab="documents";this.render();this.documentCall("document_state");
+  }
+  documentErrorText(message) {
+    this.documentError=message;const n=this.shadowRoot?.querySelector(".document-error");
+    if(n){n.textContent=message;n.style.display=message?"":"none";}else this.render();
+  }
+  async documentCall(type,payload={}) {
+    if(this.documentBusy||!this._hass)return;
+    const token=this.documentEpoch;this.documentBusy=true;
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.documentEpoch||this.tab!=="documents")return;
+      if(data.manager!==["admin","parent"].includes(this.data._role)||(!data.manager&&data.member_id!==this.data._member_id)){
+        this.resetDocuments();this.documentError="Profil geändert. Bitte neu laden.";this.render();return;
+      }
+      this.documentView=data;this.data.documents_enabled=data.enabled;this.documentError="";this.documentBusy=false;this.render();
+    }catch(e){if(token===this.documentEpoch&&this.tab==="documents"){
+      if(e.code==="unauthorized"){this.resetDocuments();this.documentError=e.message||String(e);this.render();}
+      else this.documentErrorText(e.message||String(e));
+    }}finally{if(token===this.documentEpoch)this.documentBusy=false;}
+  }
+  documentAction(payload){return this.documentCall("document_action",payload);}
+  documentCategories(){return [["identity","🪪 Ausweise & Reisepässe"],["insurance","🛡️ Versicherungen"],["contact","☎️ Wichtige Kontakte"],["school","🎒 Schule & Kita"],["vehicle","🚗 Fahrzeuge"],["home","🏠 Wohnen"],["other","📄 Sonstiges"]];}
+  renderDocumentShortcut(page,child=false) {
+    const manager=["admin","parent"].includes(this.data._role);
+    if(!manager&&!this.data.documents_enabled)return;
+    if(child&&this.data._tablet_mode){page.append(this.el("div","panel small","📁 Dokumentenmappe nur mit persönlichem Konto."));return;}
+    if(!manager&&!this.data._member_id)return;
+    const card=this.el("section","panel");card.append(this.cardTitle("📁 Familien-Dokumentenmappe"),
+      this.button(this.data.documents_enabled?"Dokumentenmappe öffnen":"Dokumentenmappe einrichten",()=>this.openDocuments()));page.append(card);
+  }
+  documentStatus(record) {
+    if(record.archived)return ["Archiviert","muted"];
+    const days=record.days_left;
+    if(days===null||days===undefined)return ["Ohne Ablaufdatum","muted"];
+    if(days<0)return ["Seit "+(-days)+" Tagen abgelaufen","late"];
+    if(days===0)return ["Läuft heute ab","late"];
+    if(days<=30)return ["Noch "+days+" Tage","soon"];
+    return ["Noch "+days+" Tage","ok"];
+  }
+  documentForm(d,r={}) {
+    const form=this.el("form","formgrid");
+    const field=(label,key,max,type="text")=>{const f=this.input(label,type,r[key]||"",key),i=f.querySelector("input");if(type==="text")i.maxLength=max;form.append(f);return i;};
+    const title=field("Bezeichnung","title",100);title.required=true;
+    const cat=this.petSelect("Kategorie",this.documentCategories(),r.category||"identity");form.append(cat.field);
+    const owner=this.petSelect("Zugehöriges Familienmitglied",[["","Ganze Familie"],...d.people.map(p=>[p.id,p.name])],r.owner_id||"");form.append(owner.field);
+    const expiry=field("Gültig bis (optional)","expires",0,"date");
+    const ref=field("Ablageort / Dokumentenverweis","reference",250);
+    const contact=field("Kontakt / Ansprechpartner","contact_name",100);
+    const phone=field("Telefon (optional)","phone",60);
+    const email=field("E-Mail (optional)","email",150);
+    const noteWrap=this.el("label","field full");noteWrap.append(this.el("span","field-title","Notiz (optional)"));
+    const note=this.el("textarea");note.value=r.note||"";note.maxLength=500;note.rows=3;noteWrap.append(note);form.append(noteWrap);
+    const scope=this.el("div","full");scope.append(this.el("strong",null,"Lesefreigabe für Kinder"),this.el("p","small","Eltern mit Verwaltungsberechtigung und Administratoren sehen alle Einträge. Kinder sehen nur ausdrücklich freigegebene Einträge über ihr persönliches Konto."));
+    const shares=[];for(const m of d.people.filter(m=>m.role!=="parent")){
+      const l=this.el("label","person-choice"),c=this.el("input");c.type="checkbox";c.checked=(r.shared_ids||[]).includes(m.id);
+      l.append(c,this.el("span",null,m.name));scope.append(l);shares.push([m.id,c]);
+    }
+    form.append(scope);
+    const days=this.petSelect("Erinnerung vor Ablauf",[["0","Aus"],["7","7 Tage"],["14","14 Tage"],["30","30 Tage"],["60","60 Tage"],["90","90 Tage"]],String(r.reminder_days??30));form.append(days.field);
+    const recipients=this.el("div","full");recipients.append(this.el("strong",null,"Handy-Hinweis an"));
+    const picks=[];for(const m of d.people){
+      const l=this.el("label","person-choice"),c=this.el("input");c.type="checkbox";c.checked=(r.reminder_ids||[]).includes(m.id);
+      l.append(c,this.el("span",null,m.name));recipients.append(l);picks.push([m,c]);
+    }
+    const sync=()=>{for(const [m,c] of picks){const allowed=m.role==="parent"||shares.some(([id,s])=>id===m.id&&s.checked);c.disabled=!allowed||!expiry.value||days.input.value==="0";if(c.disabled)c.checked=false;}};
+    for(const [,s] of shares)s.addEventListener("change",sync);days.input.addEventListener("change",sync);expiry.addEventListener("change",sync);sync();
+    form.append(recipients,this.el("p","small full","Keine Passwörter, PINs, Ausweisnummern oder Dokumentkopien speichern. Verweise werden nur als Text gespeichert."));
+    const save=this.moneySaveButton(r.id?"Eintrag speichern":"Eintrag anlegen");form.append(save);
+    let nonce=globalThis.crypto?.randomUUID?.()||Date.now()+"-"+Math.random().toString(36).slice(2);
+    this.petFormSubmit(form,()=>this.documentAction({action:"save",record_id:r.id||"",client_id:nonce,
+      title:title.value,category:cat.input.value,owner_id:owner.input.value,expires:expiry.value,reference:ref.value,note:note.value,
+      contact_name:contact.value,phone:phone.value,email:email.value,shared_ids:shares.filter(([_,c])=>c.checked).map(([id])=>id),
+      reminder_days:Number(days.input.value),reminder_ids:picks.filter(([_,c])=>c.checked&&!c.disabled).map(([m])=>m.id)}));
+    return form;
+  }
+  renderDocumentRecord(container,r,d) {
+    const detail=this.el("details","doc-record");const header=this.el("summary","doc-summary");
+    const name=this.el("div","item-main");name.append(this.el("strong",null,r.title),this.el("div","small",(this.documentCategories().find(([id])=>id===r.category)?.[1]||"Dokument")+(r.owner_name?" · "+r.owner_name:"")));
+    const [status,style]=this.documentStatus(r);header.append(name,this.el("span","doc-status doc-"+style,status));detail.append(header);
+    if(r.expires)detail.append(this.el("p","small","Gültig bis: "+this.dateLabel(r.expires)));
+    for(const [label,value] of [["Ablage / Verweis",r.reference],["Ansprechpartner",r.contact_name],["Telefon",r.phone],["E-Mail",r.email],["Notiz",r.note]]){
+      if(value){const line=this.el("div","doc-field");line.append(this.el("span","small",label),this.el("div",null,value));detail.append(line);}
+    }
+    if(d.manager){
+      const recipients=(r.reminder_ids||[]).map(id=>d.people.find(m=>m.id===id)?.name).filter(Boolean);
+      detail.append(this.el("p","small",recipients.length?"Erinnerung: "+r.reminder_days+" Tage vorher · "+recipients.join(", "):"Keine Handy-Erinnerung"));
+      const edit=this.el("details");edit.append(this.el("summary",null,"Eintrag bearbeiten"),this.documentForm(d,r));detail.append(edit);
+      const acts=this.el("div","actions");acts.append(this.button(r.archived?"Reaktivieren":"Archivieren",()=>this.documentAction({action:"archive",record_id:r.id,enabled:r.archived}),"btn secondary"),
+        this.button("Endgültig löschen",()=>{if(confirm("Diesen Eintrag endgültig löschen? Bereits erstellte HA-Sicherungen bleiben unverändert."))this.documentAction({action:"delete",record_id:r.id});},"btn secondary danger"));detail.append(acts);
+    }
+    container.append(detail);
+  }
+  renderDocuments(page) {
+    const card=this.el("section","panel");card.append(this.cardTitle("📁 Familien-Dokumentenmappe"));
+    const actions=this.el("div","actions");actions.append(this.button("← Zur Startseite",()=>{this.resetDocuments();this.tab="today";this.render();},"btn secondary"),this.button("↻ Aktualisieren",()=>this.documentCall("document_state"),"btn secondary"));card.append(actions);
+    const error=this.el("div","notice document-error",this.documentError||"");error.style.display=this.documentError?"":"none";card.append(error);
+    const d=this.documentView;if(!d){card.append(this.el("p","small",this.documentError?"Bitte Berechtigung prüfen.":"Dokumentenmappe wird geladen …"));page.append(card);return;}
+    if(d.manager)card.append(this.button(d.enabled?"Dokumentenmappe deaktivieren":"Dokumentenmappe aktivieren",()=>this.documentAction({action:"settings",enabled:!d.enabled}),"btn secondary"));
+    if(!d.enabled){page.append(card);return;}
+    if(d.manager){const add=this.el("details");add.append(this.el("summary",null,"+ Eintrag anlegen"),this.documentForm(d));card.append(add);}
+    const active=d.records.filter(r=>!r.archived);
+    const stats=this.el("div","money-stats");
+    for(const [label,n] of [["Aktive Einträge",active.length],["In 30 Tagen fällig",active.filter(r=>r.days_left!==null&&r.days_left>=0&&r.days_left<=30).length],["Abgelaufen",active.filter(r=>r.days_left!==null&&r.days_left<0).length]]){
+      const stat=this.el("div","money-stat");stat.append(this.el("span","small",label),this.el("strong",null,String(n)));stats.append(stat);
+    }
+    card.append(stats);
+    const filters=this.el("div","formgrid");const search=this.input("Suchen","search",this.documentSearch,"search"),input=search.querySelector("input");
+    const cat=this.petSelect("Kategorie",[["all","Alle Kategorien"],...this.documentCategories()],this.documentCategory);
+    const type=this.petSelect("Ansicht",[["active","Aktiv"],["soon","In 30 Tagen fällig"],["past","Abgelaufen"],...(d.manager?[["archive","Archiv"]]:[])],this.documentFilter);
+    filters.append(search,cat.field,type.field);card.append(filters);
+    const list=this.el("div","doc-list");card.append(list);
+    const paint=()=>{list.replaceChildren();let visible=d.records.filter(r=>{
+      if(this.documentCategory!=="all"&&r.category!==this.documentCategory)return false;
+      if(this.documentFilter==="archive"?!r.archived:r.archived)return false;
+      if(this.documentFilter==="soon"&&(r.days_left===null||r.days_left<0||r.days_left>30))return false;
+      if(this.documentFilter==="past"&&(r.days_left===null||r.days_left>=0))return false;
+      return [r.title,r.owner_name,r.contact_name,r.reference].some(v=>String(v||"").toLocaleLowerCase().includes(this.documentSearch.toLocaleLowerCase()));
+    });
+    if(!visible.length)list.append(this.el("div","empty","Keine passenden Einträge."));
+    for(const r of visible)this.renderDocumentRecord(list,r,d);
+    };
+    input.addEventListener("input",()=>{this.documentSearch=input.value;paint();});cat.input.addEventListener("change",()=>{this.documentCategory=cat.input.value;paint();});type.input.addEventListener("change",()=>{this.documentFilter=type.input.value;paint();});paint();
+    card.append(this.el("p","small","Lokale Verweisliste, kein verschlüsselter Dokumententresor. Keine Dateien oder Bankdaten hochladen. Handy-Hinweise benötigen die Kategorie Dokumentenmappe in der Benachrichtigungszentrale."));
+    page.append(card);
+  }
+
+  resetPets() {
+    this.petEpoch=(this.petEpoch||0)+1;this.petView=null;this.petBusy=false;this.petError="";this.petSelected="";
+  }
+  openPets() {
+    this.resetPets();this.tab="pets";this.render();this.petCall("pet_state");
+  }
+  petErrorText(message) {
+    this.petError=message;const n=this.shadowRoot?.querySelector(".pet-error");
+    if(n){n.textContent=message;n.style.display=message?"":"none";}else this.render();
+  }
+  async petCall(type,payload={}) {
+    if(this.petBusy||!this._hass)return;
+    const token=this.petEpoch;this.petBusy=true;
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.petEpoch||this.tab!=="pets")return;
+      if(!data.manager&&data.member_id!==this.data._member_id){this.resetPets();this.petError="Profil geändert. Bitte neu laden.";this.render();return;}
+      this.petView=data;this.data.pets_enabled=data.enabled;this.petError="";
+      if(!data.profiles.some(p=>p.id===this.petSelected))this.petSelected=data.profiles[0]?.id||"";
+      this.petBusy=false;this.render();
+    }catch(e){if(token===this.petEpoch&&this.tab==="pets"){
+      if(e.code==="unauthorized"){this.resetPets();this.petError=e.message||String(e);this.render();}
+      else this.petErrorText(e.message||String(e));
+    }}finally{if(token===this.petEpoch)this.petBusy=false;}
+  }
+  petAction(payload){return this.petCall("pet_action",payload);}
+  renderPetShortcut(page,child=false) {
+    if(!["admin","parent"].includes(this.data._role)&&!this.data.pets_enabled)return;
+    if(child&&!this.data._member_id)return;
+    const card=this.el("section","panel");card.append(this.cardTitle("🐾 Haustiermanager"),
+      this.button(this.data.pets_enabled?"Meine Haustiere":"Haustiermanager einrichten",()=>this.openPets()));page.append(card);
+  }
+  petSelect(label,choices,value) {
+    const field=this.el("label","field");field.append(this.el("span","field-title",label));
+    const input=this.el("select");for(const [v,title] of choices){const opt=this.el("option",null,title);opt.value=v;input.append(opt);}
+    input.value=value;field.append(input);return {field,input};
+  }
+  petFormSubmit(form,fn) {
+    form.addEventListener("submit",async e=>{e.preventDefault();try{await fn();}catch(err){this.petErrorText(err.message||String(err));}});
+  }
+  async petPhotoFile(file) {
+    if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>15000000)throw Error("Bitte JPG, PNG oder WebP bis 15 MB auswählen.");
+    const bitmap=await createImageBitmap(file);
+    try{
+      const scale=Math.min(1,320/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      const ctx=canvas.getContext("2d");ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL("image/jpeg",.76);if(data.length>160000)throw Error("Foto zu groß.");return data;
+    }finally{bitmap.close();}
+  }
+  petProfileForm(p={}) {
+    const form=this.el("form","formgrid"),name=this.input("Name","text",p.name||"","name"),species=this.input("Tierart / Rasse","text",p.species||"","species");
+    for(const f of [name,species]){f.querySelector("input").required=true;f.querySelector("input").maxLength=60;}
+    const field=this.el("label","field");field.append(this.el("span","field-title","Foto (optional)"));
+    const file=this.el("input");file.type="file";file.accept="image/jpeg,image/png,image/webp";field.append(file);
+    let photo=p.photo||"",remove=false;
+    const removeBtn=this.button("Foto entfernen",()=>{photo="";remove=true;file.value="";},"btn secondary");
+    const save=this.moneySaveButton(p.id?"Profil speichern":"Tier anlegen");
+    form.append(name,species,field,removeBtn,save);
+    this.petFormSubmit(form,async()=>{
+      if(this.petBusy)return;save.disabled=true;const epoch=this.petEpoch;
+      try{if(file.files?.[0]&&!remove)photo=await this.petPhotoFile(file.files[0]);
+        if(epoch!==this.petEpoch||this.tab!=="pets")return;
+        await this.petAction({action:"profile",pet_id:p.id||"",name:name.querySelector("input").value,species:species.querySelector("input").value,photo});
+      }finally{save.disabled=false;}
+    });
+    file.addEventListener("change",()=>{remove=false;});return form;
+  }
+  petTaskForm(p,t={},data) {
+    const form=this.el("form","formgrid"),name=this.input("Aufgabe / Termin","text",t.name||"","name");
+    name.querySelector("input").required=true;name.querySelector("input").maxLength=100;
+    const cat=this.petSelect("Kategorie",[["feed","🍽️ Füttern"],["walk","🦮 Gassi gehen"],["care","🧼 Pflege"],["vet","🩺 Tierarzt"],["vaccine","💉 Impftermin"],["other","Sonstiges"]],t.category||"feed");
+    const repeat=this.petSelect("Wiederholung",[["once","Einmalig"],["daily","Täglich"],["weekly","Wöchentlich"]],t.repeat||"daily");
+    const start=this.input("Erster Termin","date",t.start||data.today,"start");start.querySelector("input").required=true;
+    const clock=this.input("Uhrzeit (optional)","time",t.clock||"","clock");
+    const note=this.input("Notiz (optional)","text",t.note||"","note");note.querySelector("input").maxLength=300;
+    const people=this.el("div","full");people.append(this.el("strong",null,"Wer übernimmt die Aufgabe?"));
+    const picks=[];for(const m of data.people){const l=this.el("label","person-choice"),c=this.el("input");c.type="checkbox";c.checked=(t.assignees||[]).includes(m.id);l.append(c,this.el("span",null,m.name));people.append(l);picks.push([m.id,c]);}
+    const remind=this.el("label","person-choice full"),cb=this.el("input");cb.type="checkbox";cb.checked=!!t.remind;remind.append(cb,this.el("span",null,"Handy-Erinnerung zur Fälligkeit"));
+    form.append(name,cat.field,repeat.field,start,clock,note,people,remind,this.moneySaveButton(t.id?"Aufgabe speichern":"Aufgabe anlegen"));
+    this.petFormSubmit(form,()=>this.petAction({action:"task",pet_id:p.id,task_id:t.id||"",name:name.querySelector("input").value,
+      category:cat.input.value,repeat:repeat.input.value,start:start.querySelector("input").value,clock:clock.querySelector("input").value,
+      note:note.querySelector("input").value,assignees:picks.filter(([_,c])=>c.checked).map(([m])=>m),remind:cb.checked}));
+    return form;
+  }
+  renderPetTask(card,p,t,d) {
+    const row=this.el("div","pet-task");const header=this.el("div","item"),body=this.el("div","item-main");
+    const cat={feed:"🍽️",walk:"🦮",care:"🧼",vet:"🩺",vaccine:"💉",other:"🐾"}[t.category]||"🐾";
+    body.append(this.el("strong",null,cat+" "+t.name));
+    const rhythm={once:"Einmalig",daily:"Täglich",weekly:"Wöchentlich"}[t.repeat];
+    let status=t.archived?"Archiviert":t.completed?"✓ Erledigt":t.occurrence?(t.occurrence<d.today?"Überfällig":"Heute fällig"):"Geplant";
+    body.append(this.el("div","small",status+" · "+rhythm+" · "+this.dateLabel(t.occurrence||t.next_due||t.start)+(t.clock?" · "+t.clock+" Uhr":"")));
+    if(t.completed&&t.repeat!=="once"&&t.next_due)body.append(this.el("div","small","Nächste Aufgabe: "+this.dateLabel(t.next_due)));
+    if(t.note)body.append(this.el("div","small",t.note));
+    if(d.manager)body.append(this.el("div","small",t.assignees.map(id=>d.people.find(m=>m.id===id)?.name||"Entferntes Profil").join(", ")));
+    header.append(body);
+    if(t.occurrence&&!t.archived&&!p.archived){
+      if(!t.completed)header.append(this.button("✓ Erledigt",()=>{if(confirm("Aufgabe als erledigt bestätigen?"))this.petAction({action:"complete",task_id:t.id,occurrence:t.occurrence});}));
+      else if(t.can_undo)header.append(this.button("Rückgängig",()=>this.petAction({action:"undo",task_id:t.id,occurrence:t.occurrence}),"btn secondary"));
+    }
+    row.append(header);
+    if(d.manager){const edit=this.el("details");edit.append(this.el("summary",null,"Bearbeiten / Archiv"));
+      if(!p.archived&&!t.archived)edit.append(this.petTaskForm(p,t,d));
+      edit.append(this.button(t.archived?"Aufgabe reaktivieren":"Aufgabe archivieren",()=>this.petAction({action:"task_archive",task_id:t.id,enabled:t.archived}),"btn secondary"));row.append(edit);}
+    card.append(row);
+  }
+  renderPets(page) {
+    const card=this.el("section","panel");card.append(this.cardTitle("🐾 Haustiermanager"));
+    const actions=this.el("div","actions");actions.append(this.button("← Zur Startseite",()=>{this.resetPets();this.tab="today";this.render();},"btn secondary"),
+      this.button("↻ Aktualisieren",()=>this.petCall("pet_state"),"btn secondary"));card.append(actions);
+    const error=this.el("div","notice pet-error",this.petError||"");error.style.display=this.petError?"":"none";card.append(error);
+    const d=this.petView;if(!d){card.append(this.el("p","small",this.petError?"Bitte Berechtigung prüfen.":"Haustiere werden geladen …"));page.append(card);return;}
+    if(d.manager)card.append(this.button(d.enabled?"Haustiermanager deaktivieren":"Haustiermanager aktivieren",()=>this.petAction({action:"settings",enabled:!d.enabled}),"btn secondary"));
+    if(!d.enabled){page.append(card);return;}
+    if(d.manager){const create=this.el("details");create.append(this.el("summary",null,"+ Neues Haustier"),this.petProfileForm());card.append(create);}
+    if(!d.profiles.length)card.append(this.el("div","empty",d.manager?"Noch keine Haustiere.":"Noch keine Haustieraufgaben für dich."));
+    if(d.profiles.length){const picker=this.petSelect("Haustier auswählen",d.profiles.map(p=>[p.id,p.name+(p.archived?" (Archiv)":"")]),this.petSelected||d.profiles[0].id);
+      picker.input.addEventListener("change",()=>{this.petSelected=picker.input.value;this.petError="";this.render();});card.append(picker.field);
+      const p=d.profiles.find(p=>p.id===picker.input.value)||d.profiles[0],hero=this.el("div","pet-hero");
+      if(p.photo&&p.photo.startsWith("data:image/jpeg;base64,")){const img=this.el("img","pet-photo");img.src=p.photo;img.alt=p.name;hero.append(img);}
+      else hero.append(this.el("div","pet-photo pet-placeholder","🐾"));
+      const details=this.el("div");details.append(this.el("h2",null,p.name),this.el("p","small",p.species+(p.archived?" · Archiviert":"")));hero.append(details);card.append(hero);
+      if(d.manager){const edit=this.el("details");edit.append(this.el("summary",null,"Tierprofil bearbeiten"),this.petProfileForm(p),
+        this.button(p.archived?"Tier reaktivieren":"Tier archivieren",()=>this.petAction({action:"profile_archive",pet_id:p.id,enabled:p.archived}),"btn secondary"));card.append(edit);}
+      const tasks=d.tasks.filter(t=>t.pet_id===p.id);
+      card.append(this.el("h3",null,"Heute & offene Termine"));
+      const due=tasks.filter(t=>t.occurrence&&!t.archived).sort((a,b)=>(a.completed-b.completed)||(a.clock||"").localeCompare(b.clock||""));
+      if(!due.length)card.append(this.el("p","small","Keine fälligen Aufgaben."));
+      for(const t of due)this.renderPetTask(card,p,t,d);
+      const future=tasks.filter(t=>!t.occurrence||t.archived);
+      if(future.length){const planned=this.el("details");planned.append(this.el("summary",null,"Geplante / archivierte Aufgaben ("+future.length+")"));
+        for(const t of future)this.renderPetTask(planned,p,t,d);card.append(planned);}
+      if(d.manager&&!p.archived){const add=this.el("details");add.append(this.el("summary",null,"+ Aufgabe oder Termin anlegen"),this.petTaskForm(p,{},d));card.append(add);}
+    }
+    const hist=this.el("details");hist.append(this.el("summary",null,"📋 Letzte erledigte Aufgaben ("+d.history.length+")"));
+    for(const h of d.history){hist.append(this.el("div","item",this.dateLabel(h.occurrence)+" · "+h.pet_name+" – "+h.name+" · "+h.member_name));}card.append(hist);
+    card.append(this.el("p","small","Wiederholungen gelten für den jeweiligen Fälligkeitstag; einmalige Termine bleiben bis zum Abhaken offen. Handy-Hinweise benötigen eine zugeordnete Benachrichtigung und die Kategorie Haustiere."));
+    page.append(card);
+  }
+
+  resetMoney() {
+    this.moneyEpoch=(this.moneyEpoch||0)+1;this.moneyView=null;this.moneySelected="";
+    this.moneyBusy=false;this.moneyError="";this.moneyRetry=null;
+  }
+  openMoney() {
+    this.resetMoney();this.tab="money";this.render();this.moneyCall("money_state");
+  }
+  moneyFormat(cents) {
+    return new Intl.NumberFormat("de-AT",{style:"currency",currency:"EUR"}).format((Number(cents)||0)/100);
+  }
+  moneyParse(value,allowZero=false) {
+    const str=String(value).trim();if(!/^\d{1,5}(?:[.,]\d{1,2})?$/.test(str))throw Error("Bitte Eurobetrag eingeben, z. B. 5,50.");
+    const [whole,fraction=""]=str.replace(",",".").split(".");
+    const cents=Number(whole)*100+Number(fraction.padEnd(2,"0"));
+    if(cents>1000000||(!allowZero&&cents===0))throw Error("Betrag muss "+(allowZero?"zwischen 0":"größer als 0")+" und höchstens 10.000 € sein.");
+    return cents;
+  }
+  moneyInput(label,cents=null) {
+    const field=this.input(label,"text",cents===null?"":(cents/100).toFixed(2).replace(".",","),"euros");
+    const input=field.querySelector("input");input.inputMode="decimal";input.placeholder="0,00";input.required=true;
+    return field;
+  }
+  moneyShowError(message) {
+    this.moneyError=message;const node=this.shadowRoot?.querySelector(".money-error");
+    if(node){node.textContent=message;node.style.display=message?"":"none";}else this.render();
+  }
+  async moneyCall(type,payload={}) {
+    if(this.moneyBusy||!this._hass)return;
+    const token=this.moneyEpoch;this.moneyBusy=true;
+    if(type==="money_action"&&["book","goal_save","request_create"].includes(payload.action)){
+      const key=JSON.stringify(payload);
+      if(!this.moneyRetry||this.moneyRetry.key!==key)this.moneyRetry={key,id:globalThis.crypto?.randomUUID?.()||Date.now()+"-"+Math.random().toString(36).slice(2)};
+      payload={...payload,client_id:this.moneyRetry.id};
+    }
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.moneyEpoch||this.tab!=="money")return;
+      if(!data.manager&&data.member_id!==this.data.money_member_id){
+        this.resetMoney();this.moneyError="Profil geändert. Bitte Family Hub neu laden.";this.render();return;
+      }
+      this.moneyView=data;this.data.money_enabled=data.enabled;this.moneyRetry=null;this.moneyError="";
+      if(!data.accounts.some(a=>a.member_id===this.moneySelected))this.moneySelected=data.accounts[0]?.member_id||"";
+      this.moneyBusy=false;this.render();
+    }catch(e){if(token===this.moneyEpoch&&this.tab==="money"){
+      if(e.code==="unauthorized"){this.resetMoney();this.moneyError=e.message||String(e);this.render();}
+      else this.moneyShowError(e.message||String(e));
+    }}finally{if(token===this.moneyEpoch)this.moneyBusy=false;}
+  }
+  moneyAction(payload) {return this.moneyCall("money_action",payload);}
+  moneySubmit(form,fn) {
+    form.addEventListener("submit",e=>{e.preventDefault();try{fn();}catch(err){this.moneyShowError(err.message||String(err));}});
+  }
+  moneySaveButton(text) {const b=this.el("button","btn",text);b.type="submit";return b;}
+  renderMoneyShortcut(page,child=false) {
+    const manager=["admin","parent"].includes(this.data._role);
+    if(!manager&&!this.data.money_enabled)return;
+    if(child&&!this.data.money_member_id){
+      if(this.data._tablet_mode&&this.data.money_enabled)page.append(this.el("div","panel small","💰 Taschengeld ist über dein persönliches Konto verfügbar."));
+      return;
+    }
+    const card=this.el("section","panel");card.append(this.cardTitle("💰 Taschengeld & Sparen"));
+    card.append(this.button(this.data.money_enabled?"Taschengeld öffnen":"Taschengeld einrichten",()=>this.openMoney()));page.append(card);
+  }
+  renderMoneyAccount(card,a,manager) {
+    const stats=this.el("div","money-stats");
+    for(const [label,cents] of [["Guthaben",a.balance_cents],["Für Sparziele reserviert",a.reserved_cents],["Frei verfügbar",a.available_cents]]){
+      const stat=this.el("div","money-stat");stat.append(this.el("span","small",label),this.el("strong",null,this.moneyFormat(cents)));stats.append(stat);}
+    card.append(stats);
+    if(manager){
+      const booking=this.el("form","formgrid");booking.append(this.el("h3","full","Einnahme oder Ausgabe buchen"));
+      const direction=this.el("label","field");direction.append(this.el("span","field-title","Buchungsart"));
+      const select=this.el("select");for(const [v,t] of [["income","Einnahme"],["expense","Ausgabe"]]){const opt=this.el("option",null,t);opt.value=v;select.append(opt);}
+      select.value="income";direction.append(select);
+      const amount=this.moneyInput("Betrag in Euro"),note=this.input("Verwendungszweck","text","","note");note.querySelector("input").required=true;note.querySelector("input").maxLength=120;
+      booking.append(direction,amount,note,this.moneySaveButton("Buchung bestätigen"));
+      this.moneySubmit(booking,()=>this.moneyAction({member_id:a.member_id,action:"book",amount_cents:this.moneyParse(amount.querySelector("input").value)*(select.value==="expense"?-1:1),note:note.querySelector("input").value}));
+      card.append(booking);
+      const schedule=this.el("form","formgrid");schedule.append(this.el("h3","full","Automatisches Taschengeld"));
+      const frequencyField=this.el("label","field");frequencyField.append(this.el("span","field-title","Rhythmus"));const frequency=this.el("select");
+      for(const [v,t] of [["none","Deaktiviert"],["weekly","Wöchentlich"],["monthly","Monatlich"]]){const o=this.el("option",null,t);o.value=v;frequency.append(o);}
+      frequency.value=a.schedule.frequency;frequencyField.append(frequency);
+      const euros=this.moneyInput("Taschengeld pro Auszahlung",a.schedule.amount_cents||null);
+      const start=this.input("Nächste / erste Auszahlung","date",a.schedule.next_due||this.isoDate(this.cockpitDate(new Date()).day),"first_due");
+      const sync=()=>{const on=frequency.value!=="none";for(const f of [euros,start]){f.style.display=on?"":"none";f.querySelector("input").required=on;f.querySelector("input").disabled=!on;}};
+      frequency.addEventListener("change",sync);sync();
+      schedule.append(frequencyField,euros,start,this.moneySaveButton("Rhythmus speichern"),
+        this.el("p","small full","Bucht lokal am Fälligkeitstag (innerhalb von fünf Minuten bei laufendem HA). Monatlich am gewählten Kalendertag, in kürzeren Monaten am Monatsende."));
+      this.moneySubmit(schedule,()=>this.moneyAction({member_id:a.member_id,action:"schedule",frequency:frequency.value,
+        amount_cents:frequency.value==="none"?0:this.moneyParse(euros.querySelector("input").value),first_due:frequency.value==="none"?"":start.querySelector("input").value}));
+      card.append(schedule);
+    }else if(a.schedule.frequency!=="none"){
+      card.append(this.el("p","small","Nächstes Taschengeld: "+this.moneyFormat(a.schedule.amount_cents)+" · "+this.dateLabel(a.schedule.next_due)));
+    }
+    const goalSection=this.el("section","money-section");goalSection.append(this.el("h3",null,"🎯 Sparziele"));
+    if(!a.goals.length)goalSection.append(this.el("div","empty","Noch keine Sparziele."));
+    for(const g of a.goals){
+      const goal=this.el("div","money-goal");goal.append(this.el("strong",null,g.title));
+      const progress=this.el("progress");progress.max=Math.max(g.target_cents,1);progress.value=g.reserved_cents;progress.style.width="100%";progress.setAttribute("aria-label",g.title);
+      goal.append(progress,this.el("span","small",this.moneyFormat(g.reserved_cents)+" von "+this.moneyFormat(g.target_cents)+" reserviert"));
+      if(manager){
+        const reserve=this.el("form","formgrid");const euros=this.moneyInput("Reservierter Gesamtbetrag",g.reserved_cents);
+        reserve.append(euros,this.moneySaveButton("Reservierung speichern"));
+        this.moneySubmit(reserve,()=>this.moneyAction({member_id:a.member_id,action:"goal_reserve",goal_id:g.id,amount_cents:this.moneyParse(euros.querySelector("input").value,true),expected_cents:g.reserved_cents}));
+        const edit=this.el("details");edit.append(this.el("summary",null,"Sparziel bearbeiten"));
+        const form=this.el("form","formgrid"),name=this.input("Ziel","text",g.title,"goal"),target=this.moneyInput("Zielbetrag",g.target_cents);
+        name.querySelector("input").required=true;name.querySelector("input").maxLength=80;
+        form.append(name,target,this.moneySaveButton("Ziel speichern"));
+        this.moneySubmit(form,()=>this.moneyAction({member_id:a.member_id,action:"goal_save",goal_id:g.id,note:name.querySelector("input").value,amount_cents:this.moneyParse(target.querySelector("input").value)}));
+        edit.append(form,this.button("Ziel löschen / Geld freigeben",()=>{if(confirm("Sparziel löschen? Reserviertes Geld wird wieder frei verfügbar."))this.moneyAction({member_id:a.member_id,action:"goal_delete",goal_id:g.id});},"btn secondary danger"));
+        goal.append(reserve,edit);
+      }
+      goalSection.append(goal);
+    }
+    if(manager){
+      const form=this.el("form","formgrid"),name=this.input("Neues Sparziel","text","","goal"),amount=this.moneyInput("Zielbetrag");
+      name.querySelector("input").required=true;name.querySelector("input").maxLength=80;
+      form.append(name,amount,this.moneySaveButton("Sparziel anlegen"));
+      this.moneySubmit(form,()=>this.moneyAction({member_id:a.member_id,action:"goal_save",note:name.querySelector("input").value,amount_cents:this.moneyParse(amount.querySelector("input").value)}));
+      goalSection.append(form);
+      goalSection.append(this.el("p","small","Reserviertes Geld bleibt Teil des Guthabens, ist aber für andere Ausgaben gesperrt. Du kannst es jederzeit über das Sparziel wieder freigeben."));
+    }
+    card.append(goalSection);
+    const requests=this.el("section","money-section");requests.append(this.el("h3",null,"📝 Ausgabenwünsche"));
+    if(!manager){
+      const form=this.el("form","formgrid"),note=this.input("Wofür möchtest du Geld ausgeben?","text","","note"),amount=this.moneyInput("Gewünschter Betrag");
+      note.querySelector("input").required=true;note.querySelector("input").maxLength=120;
+      form.append(note,amount,this.moneySaveButton("Eltern fragen"));
+      this.moneySubmit(form,()=>this.moneyAction({member_id:a.member_id,action:"request_create",note:note.querySelector("input").value,amount_cents:this.moneyParse(amount.querySelector("input").value)}));requests.append(form);
+    }
+    if(!a.requests.length)requests.append(this.el("div","empty","Keine Ausgabenwünsche."));
+    for(const r of a.requests){
+      const item=this.el("div","item"),text=this.el("div","item-main");text.append(this.el("strong",null,r.note+" · "+this.moneyFormat(r.cents)),this.el("div","small",{pending:"Wartet auf Freigabe",approved:"Genehmigt und gebucht",declined:"Abgelehnt"}[r.status]||r.status));item.append(text);
+      if(manager&&r.status==="pending"){const actions=this.el("div","actions");actions.append(this.button("Genehmigen",()=>{if(confirm(this.moneyFormat(r.cents)+" als Ausgabe bestätigen?"))this.moneyAction({member_id:a.member_id,action:"request_decide",request_id:r.id,approve:true});}),
+        this.button("Ablehnen",()=>this.moneyAction({member_id:a.member_id,action:"request_decide",request_id:r.id,approve:false}),"btn secondary"));item.append(actions);}
+      requests.append(item);
+    }
+    card.append(requests);
+    const ledger=this.el("section","money-section");ledger.append(this.el("h3",null,"📒 Guthabenverlauf"));
+    ledger.append(this.el("p","small","Letzte "+a.entries.length+" von "+a.entry_count+" Buchungen · Guthaben nach Buchung"));
+    let balance=a.balance_cents;
+    for(const e of a.entries){const row=this.el("div","item"),body=this.el("div","item-main");
+      body.append(this.el("strong",null,e.note),this.el("div","small",this.dateLabel(e.date)+" · "+this.moneyFormat(balance)));
+      const amount=this.el("strong",e.cents>0?"money-positive":"money-negative",(e.cents>0?"+":"")+this.moneyFormat(e.cents));
+      row.append(body,amount);ledger.append(row);balance-=e.cents;
+    }
+    if(!a.entries.length)ledger.append(this.el("div","empty","Noch keine Buchungen."));card.append(ledger);
+  }
+  renderMoney(page) {
+    const card=this.el("section","panel");card.append(this.cardTitle("💰 Taschengeld & Sparmanager"));
+    const actions=this.el("div","actions");actions.append(this.button("← Zur Startseite",()=>{this.resetMoney();this.tab="today";this.render();},"btn secondary"),
+      this.button("↻ Aktualisieren",()=>this.moneyCall("money_state"),"btn secondary"));card.append(actions);
+    const error=this.el("div","notice money-error",this.moneyError);error.style.display=this.moneyError?"":"none";card.append(error);
+    const d=this.moneyView;
+    if(!d){card.append(this.el("div","small",this.moneyError?"Bitte Berechtigung prüfen.":"Taschengeld wird geladen …"));page.append(card);return;}
+    card.append(this.el("p","small","Eigenes Euro-Guthaben, getrennt von Sternen. Nur lokale Buchführung – keinerlei Überweisung oder Bankverbindung."));
+    if(d.manager)card.append(this.button(d.enabled?"Taschengeld deaktivieren":"Taschengeld aktivieren",()=>{
+      if(d.enabled&&!confirm("Modul deaktivieren? Guthaben und Sparziele bleiben gespeichert; automatische Auszahlungen pausieren."))return;
+      this.moneyCall("money_settings_save",{enabled:!d.enabled});},"btn secondary"));
+    if(!d.enabled){page.append(card);return;}
+    if(!d.accounts.length){card.append(this.el("div","empty","Keine Kinderprofile vorhanden."));page.append(card);return;}
+    if(d.manager){const field=this.el("label","field");field.append(this.el("span","field-title","Kind auswählen"));const select=this.el("select");
+      for(const a of d.accounts){const o=this.el("option",null,a.name);o.value=a.member_id;select.append(o);}
+      select.value=this.moneySelected||d.accounts[0].member_id;select.addEventListener("change",()=>{this.moneySelected=select.value;this.moneyRetry=null;this.moneyError="";this.render();});field.append(select);card.append(field);}
+    const account=d.accounts.find(a=>a.member_id===this.moneySelected)||d.accounts[0];this.renderMoneyAccount(card,account,d.manager);page.append(card);
+  }
+  resetChat() {
+    this.chatEpoch=(this.chatEpoch||0)+1;this.chatIndex=null;this.chatThread=null;this.chatMessages=[];
+    this.chatMore=false;this.chatDraft="";this.chatRecipients=[];this.chatGroupName="";this.chatClientId="";
+    this.chatPending=false;this.chatSendQueued=false;this.chatError="";this.chatSettingsOpen=false;
+  }
+  openChat() {
+    this.resetChat();this.tab="chat";this.render();this.refreshChat();
+  }
+  renderChatShortcut(page,child=false) {
+    const manager=["admin","parent"].includes(this.data._role);
+    if(!manager&&!this.data.chat_enabled)return;
+    if(child&&!this.data.chat_member_id){
+      if(this.data._tablet_mode&&this.data.chat_enabled)page.append(this.el("div","panel small","💬 Für private Nachrichten bitte mit deinem persönlichen Home-Assistant-Konto anmelden."));
+      return;
+    }
+    const card=this.el("section","panel");const title=this.data.chat_enabled?"💬 Familienchat":"💬 Familienchat einrichten";
+    card.append(this.cardTitle(title),this.button(this.data.chat_enabled?"Nachrichten öffnen"+(this.data.chat_unread?" ("+this.data.chat_unread+" ungelesen)":""):"Chat einrichten",()=>this.openChat()));
+    page.append(card);
+  }
+  async refreshChat() {
+    if(this.tab!=="chat"||!this.data.chat_member_id||!this.data.chat_enabled||this.chatPending||this.busy||!this._hass)return;
+    const token=this.chatEpoch;this.chatPending=true;
+    try{
+      const index=await this._hass.callWS({type:"bamlabs_family_hub/chat_state"});
+      if(token!==this.chatEpoch||this.tab!=="chat"||this.chatSettingsOpen)return;
+      if(index.member_id!==this.data.chat_member_id){this.resetChat();this.chatError="Benutzerprofil geändert. Bitte Family Hub neu laden.";this.render();return;}
+      let updated=JSON.stringify(this.chatIndex)!==JSON.stringify(index);
+      this.chatIndex=index;this.data.chat_unread=index.unread;
+      if(this.chatThread){
+        const threadId=this.chatThread;
+        const result=await this._hass.callWS({type:"bamlabs_family_hub/chat_messages",member_id:index.member_id,thread_id:threadId});
+        if(token!==this.chatEpoch||this.tab!=="chat"||threadId!==this.chatThread)return;
+        if(result.member_id!==index.member_id)return;
+        const oldest=result.messages[0]?.seq||0;
+        const merged=[...this.chatMessages.filter(m=>m.seq<oldest),...result.messages].slice(-300);
+        updated=updated||JSON.stringify(merged)!==JSON.stringify(this.chatMessages);
+        const hadOlder=this.chatMessages.some(m=>m.seq<oldest);
+        this.chatMessages=merged; if(!hadOlder)this.chatMore=result.has_more;
+        const latest=result.messages.at(-1)?.seq;
+        const summary=index.threads.find(t=>t.id===threadId);
+        if(updated)this.renderChatPreservingDraft(true);
+        if(latest&&summary?.unread&&!document.hidden){
+          await this._hass.callWS({type:"bamlabs_family_hub/chat_read",member_id:index.member_id,thread_id:threadId,through_seq:latest});
+          if(token!==this.chatEpoch)return;
+          this.data.chat_unread=Math.max(0,index.unread-summary.unread);summary.unread=0;index.unread=this.data.chat_unread;updated=true;
+        }
+      }
+      if(token===this.chatEpoch&&this.tab==="chat"){if(this.chatError)updated=true;this.chatError="";if(updated)this.renderChatPreservingDraft(false);}
+    }catch(e){if(token===this.chatEpoch&&this.tab==="chat"){if(e.code==="unauthorized"){this.resetChat();this.data.chat_member_id=null;}this.chatError=e.message||String(e);this.render();}}
+    finally{if(token===this.chatEpoch){this.chatPending=false;if(this.chatSendQueued){this.chatSendQueued=false;this.sendChat();}}}
+  }
+  renderChatPreservingDraft(toBottom=false) {
+    const focused=this.shadowRoot?.activeElement, wasComposer=focused?.className==="chat-composer";
+    const start=wasComposer?focused.selectionStart:null,end=wasComposer?focused.selectionEnd:null;
+    const old=this.shadowRoot?.querySelector(".chat-history"),scroll=old?.scrollTop||0;
+    const nearBottom=!old||old.scrollHeight-old.scrollTop-old.clientHeight<80;
+    this.render();
+    const history=this.shadowRoot?.querySelector(".chat-history");
+    if(history)history.scrollTop=toBottom&&nearBottom?history.scrollHeight:scroll;
+    if(wasComposer){const next=this.shadowRoot?.querySelector(".chat-composer");next?.focus?.();next?.setSelectionRange?.(start,end);}
+  }
+  selectChatThread(id) {
+    this.chatEpoch++;this.chatPending=false;this.chatSendQueued=false;this.chatThread=id;this.chatMessages=[];this.chatMore=false;
+    this.chatDraft="";this.chatClientId="";this.chatError="";this.chatRecipients=[];this.render();this.refreshChat();
+  }
+  async olderChatMessages() {
+    if(!this.chatThread||!this.chatMessages.length||this.chatPending)return;
+    const token=this.chatEpoch;this.chatPending=true;
+    try{const r=await this._hass.callWS({type:"bamlabs_family_hub/chat_messages",member_id:this.data.chat_member_id,thread_id:this.chatThread,before:this.chatMessages[0].seq});
+      if(token!==this.chatEpoch)return;this.chatMessages=[...r.messages,...this.chatMessages].slice(-300);this.chatMore=r.has_more;this.renderChatPreservingDraft(false);
+    }catch(e){if(token===this.chatEpoch){if(e.code==="unauthorized"){this.resetChat();this.data.chat_member_id=null;}this.chatError=e.message||String(e);this.render();}}
+    finally{if(token===this.chatEpoch){this.chatPending=false;if(this.chatSendQueued){this.chatSendQueued=false;this.sendChat();}}}
+  }
+  async sendChat() {
+    if(!this.chatDraft.trim()||(!this.chatThread&&!this.chatRecipients.length)||!this.data.chat_member_id)return;
+    if(this.chatPending){this.chatSendQueued=true;return;}
+    const token=this.chatEpoch;this.chatPending=true;const submitted=this.chatDraft;
+    if(!this.chatClientId)this.chatClientId=globalThis.crypto?.randomUUID?.()||Date.now()+"-"+Math.random().toString(36).slice(2);
+    try{
+      const result=await this._hass.callWS({type:"bamlabs_family_hub/chat_send",member_id:this.data.chat_member_id,thread_id:this.chatThread||"",
+        recipient_ids:this.chatRecipients,name:this.chatGroupName,body:this.chatDraft,client_id:this.chatClientId});
+      if(token!==this.chatEpoch||this.tab!=="chat")return;
+      this.chatThread=result.thread_id;this.chatSendQueued=false;if(this.chatDraft===submitted){this.chatDraft="";this.chatClientId="";}this.chatRecipients=[];this.chatGroupName="";this.chatError="";
+    }catch(e){if(token===this.chatEpoch){if(e.code==="unauthorized"){this.resetChat();this.data.chat_member_id=null;}this.chatError=e.message||String(e);this.render();}}
+    finally{if(token===this.chatEpoch){this.chatPending=false;this.refreshChat();}}
+  }
+  renderChatSettings(card) {
+    const settings=this.el("details");settings.open=this.chatSettingsOpen||!this.data.chat_enabled||!this.data.chat_member_id;
+    settings.addEventListener("toggle",()=>{this.chatSettingsOpen=settings.open;});
+    settings.append(this.el("summary",null,"⚙ Chat-Einstellungen & Kinderfreigaben"));
+    const enabled=this.el("input");enabled.type="checkbox";enabled.checked=!!this.data.chat_enabled;
+    const label=this.el("label","person-choice");label.append(enabled,this.el("span",null,"Familienchat aktivieren"));settings.append(label);
+    const children=[];
+    for(const m of this.data.members.filter(x=>x.role!=="parent")){const cb=this.el("input");cb.type="checkbox";cb.value=m.id;cb.checked=(this.data.chat_child_ids||[]).includes(m.id);
+      const line=this.el("label","person-choice");line.append(cb,this.el("span",null,m.name));settings.append(line);children.push(cb);}
+    settings.append(this.el("p","small","Nur ausdrücklich freigegebene Kinder mit eigenem HA-Konto können chatten. Der gemeinsame Tablet-Profilwechsel ist für private Unterhaltung gesperrt."));
+    settings.append(this.button("Chat-Einstellungen speichern",()=>this.request("chat_settings_save",{enabled:enabled.checked,child_ids:children.filter(cb=>cb.checked).map(cb=>cb.value)})));
+    if(this.data._role==="admin"){
+      const field=this.el("label","field");field.append(this.el("span","field-title","Mein Elternprofil (auch für Pinnbrett)"));const sel=this.el("select");
+      const none=this.el("option",null,"Nicht zugeordnet");none.value="";sel.append(none);
+      for(const m of this.data.members.filter(x=>x.role==="parent")){const o=this.el("option",null,m.name);o.value=m.id;sel.append(o);}
+      sel.value=this.data.board_reader_id||"";field.append(sel);settings.append(field,this.button("Mein Profil zuordnen",()=>this.request("board_reader_save",{member_id:sel.value})));
+    }
+    card.append(settings);
+  }
+  renderChat(page) {
+    const manager=["admin","parent"].includes(this.data._role);
+    const card=this.el("section","panel");card.append(this.cardTitle("💬 Familienchat"));
+    card.append(this.button("← Zur Startseite",()=>{this.resetChat();this.tab="today";this.render();},"btn secondary"));
+    if(manager)this.renderChatSettings(card);
+    if(!this.data.chat_enabled||!this.data.chat_member_id){
+      card.append(this.el("div","empty",!this.data.chat_enabled?"Chat ist deaktiviert.":"Bitte ein berechtigtes persönliches Profil verwenden."));
+      if(this.chatError)card.append(this.el("div","notice",this.chatError));page.append(card);return;
+    }
+    if(this.chatError)card.append(this.el("div","notice",this.chatError));
+    const index=this.chatIndex;
+    if(!index){card.append(this.el("div","small","Unterhaltungen werden geladen …"),this.button("Erneut laden",()=>this.refreshChat(),"btn secondary"));page.append(card);return;}
+    const layout=this.el("div","chat-layout"),list=this.el("div","chat-list");
+    list.append(this.button("+ Neue Nachricht",()=>this.selectChatThread(null)));
+    for(const t of index.threads){const button=this.button("",()=>this.selectChatThread(t.id),"chat-contact"+(this.chatThread===t.id?" selected":""));
+      button.append(this.el("strong",null,t.name+(t.unread?" ("+t.unread+")":"")));
+      if(t.last)button.append(this.el("span","small",t.last.body.slice(0,60)));list.append(button);}
+    if(!index.threads.length)list.append(this.el("div","small","Noch keine Unterhaltungen."));
+    layout.append(list);const conversation=this.el("div","chat-conversation");
+    const thread=index.threads.find(t=>t.id===this.chatThread);
+    if(this.chatThread){
+      conversation.append(this.el("h3",null,thread?.name||"Unterhaltung"));
+      if(thread?.participants.length>2)conversation.append(this.el("p","small",thread.participants.map(p=>p.name).join(" · ")));
+      if(this.chatMore)conversation.append(this.button("Ältere Nachrichten",()=>this.olderChatMessages(),"btn secondary"));
+      const history=this.el("div","chat-history");
+      const names=Object.fromEntries((thread?.participants||[]).map(x=>[x.id,x.name]));
+      for(const m of this.chatMessages){
+        const mine=m.sender_id===index.member_id,bubble=this.el("div","chat-bubble"+(mine?" mine":""));
+        if(!mine)bubble.append(this.el("strong","small",names[m.sender_id]||"Familienmitglied"));
+        bubble.append(this.el("div","chat-text",m.body));
+        const when=new Date(m.at);const date=Number.isNaN(when.getTime())?"":when.toLocaleString("de-AT",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+        const readers=(m.read_by||[]).map(id=>names[id]||"Familienmitglied");
+        bubble.append(this.el("span","small",date+(mine?(readers.length?" · ✓ "+readers.join(", "):" · Gesendet"):"")));history.append(bubble);
+      }
+      if(!this.chatMessages.length)history.append(this.el("div","small","Noch keine Nachrichten geladen."));
+      conversation.append(history);
+      if(thread&&!thread.can_send){conversation.append(this.el("p","notice","Mindestens ein Teilnehmer ist nicht mehr freigegeben. Du kannst eine neue Unterhaltung starten."));layout.append(conversation);card.append(layout);page.append(card);return;}
+    } else {
+      conversation.append(this.el("h3",null,"Neue Nachricht"));
+      const choices=this.el("fieldset","field");choices.append(this.el("legend","field-title","Empfänger (eine Person oder mehrere für eine Gruppe)"));
+      for(const m of index.contacts){const cb=this.el("input");cb.type="checkbox";cb.checked=this.chatRecipients.includes(m.id);cb.addEventListener("change",()=>{this.chatRecipients=cb.checked?[...this.chatRecipients,m.id]:this.chatRecipients.filter(id=>id!==m.id);this.chatClientId="";});
+        const line=this.el("label","person-choice");line.append(cb,this.el("span",null,m.name));choices.append(line);}
+      if(!index.contacts.length)choices.append(this.el("p","small","Keine weiteren freigegebenen Familienmitglieder."));
+      const group=this.input("Gruppenname (optional)","text",this.chatGroupName,"groupName");group.querySelector("input").maxLength=80;
+      group.querySelector("input").addEventListener("input",()=>{this.chatGroupName=group.querySelector("input").value;this.chatClientId="";});
+      conversation.append(choices,group);
+    }
+    const form=this.el("form","chat-compose");const composer=this.el("textarea","chat-composer");composer.placeholder="Nachricht schreiben … 😊";composer.rows=2;composer.maxLength=2000;composer.required=true;composer.value=this.chatDraft;
+    composer.addEventListener("input",()=>{this.chatDraft=composer.value;this.chatClientId="";});
+    const send=this.el("button","btn","Senden");send.type="submit";form.append(composer,send);
+    form.addEventListener("submit",e=>{e.preventDefault();this.chatDraft=composer.value;this.sendChat();});conversation.append(form);
+    layout.append(conversation);card.append(layout);page.append(card);
+  }
+  boardData(now=new Date()) {
+    const today=this.isoDate(this.cockpitDate(now).day),child=this.data._role==="child",mid=this.data.board_reader_id;
+    const posts=(this.data.board_posts||[]).filter(p=>!child||(!p.recipient_ids&&typeof p.read==="boolean"));
+    const active=posts.filter(p=>!p.expires||p.expires>=today).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||
+      ({urgent:2,important:1,normal:0}[b.priority]||0)-({urgent:2,important:1,normal:0}[a.priority]||0)||
+      (b.created_at||"").localeCompare(a.created_at||""));
+    const archived=child?[]:posts.filter(p=>p.expires&&p.expires<today).sort((a,b)=>b.expires.localeCompare(a.expires));
+    const unread=active.filter(p=>child?!p.read:!!mid&&(p.recipient_ids||[]).includes(mid)&&!p.read_by?.[mid]);
+    return {active,archived,unread,today};
+  }
+  openBoardEditor(post=null) {
+    this.editBoard=post?{...post,recipient_ids:[...(post.recipient_ids||[])],push_requested:false}:
+      {title:"",body:"",recipient_ids:(this.data.members||[]).map(m=>m.id),priority:"normal",pinned:false,expires:"",push_requested:false};
+    this.render();
+    this.shadowRoot?.querySelector(".board-editor")?.scrollIntoView?.({block:"start",behavior:"smooth"});
+  }
+  renderBoardEditor(card) {
+    const model=this.editBoard;if(!model)return;
+    const form=this.el("form","formgrid board-editor");form.append(this.el("h3","full",model.id?"Mitteilung bearbeiten":"Neue Mitteilung"));
+    const title=this.input("Betreff","text",model.title,"title");title.querySelector("input").required=true;title.querySelector("input").maxLength=100;
+    const bodyField=this.el("label","field full");bodyField.append(this.el("span","field-title","Nachricht"));
+    const body=this.el("textarea");body.value=model.body||"";body.required=true;body.maxLength=2000;body.rows=4;bodyField.append(body);
+    const priorityField=this.el("label","field");priorityField.append(this.el("span","field-title","Priorität"));const priority=this.el("select");
+    for(const [key,label] of [["normal","Normal"],["important","Wichtig"],["urgent","Dringend"]]){const opt=this.el("option",null,label);opt.value=key;priority.append(opt);}
+    priority.value=model.priority||"normal";priorityField.append(priority);
+    const until=this.input("Sichtbar bis (einschließlich, optional)","date",model.expires||"","expires");
+    const recipients=this.el("fieldset","field full");recipients.append(this.el("legend","field-title","Empfänger auswählen"));
+    const boxes=[];for(const m of this.data.members||[]){const label=this.el("label","person-choice"),cb=this.el("input");cb.type="checkbox";cb.value=m.id;cb.checked=model.recipient_ids.includes(m.id);boxes.push(cb);label.append(cb,this.el("span",null,m.name));recipients.append(label);}
+    const all=this.el("div","actions");all.append(this.button("Alle",()=>boxes.forEach(b=>b.checked=true),"btn secondary"),this.button("Keine",()=>boxes.forEach(b=>b.checked=false),"btn secondary"));recipients.append(all);
+    const pin=this.el("input");pin.type="checkbox";pin.checked=!!model.pinned;const pl=this.el("label","person-choice");pl.append(pin,this.el("span",null,"📌 Anpinnen"));
+    const push=this.el("input");push.type="checkbox";push.checked=!!model.push_requested;const pushLabel=this.el("label","person-choice full");pushLabel.append(push,this.el("span",null,"🔔 Handy-Hinweis senden (wenn eingerichtet und freigegeben)"));
+    const actions=this.el("div","actions full"),save=this.el("button","btn","Speichern");save.type="submit";save.disabled=this.busy;
+    actions.append(save,this.button("Abbrechen",()=>{this.editBoard=null;this.render();},"btn secondary"));
+    form.append(title,priorityField,until,pl,bodyField,recipients,pushLabel,actions);
+    form.addEventListener("submit",e=>{e.preventDefault();const ids=boxes.filter(b=>b.checked).map(b=>b.value);
+      if(!ids.length){alert("Bitte mindestens einen Empfänger auswählen.");return;}
+      const payload={post_id:model.id||"",revision:model.revision||0,title:title.querySelector("input").value,body:body.value,
+        recipient_ids:ids,priority:priority.value,pinned:pin.checked,expires:until.querySelector("input").value,push_requested:push.checked};
+      this.editBoard={...model,...payload};this.request("board_post_save",payload);});
+    card.append(form);
+  }
+  boardCard(post,child=false,archived=false) {
+    const item=this.el("article","board-note");
+    item.style.borderLeftColor=post.priority==="urgent"?"#d14343":post.priority==="important"?"#d59b23":"#5792d7";
+    const top=this.el("div","chips");
+    if(post.pinned)top.append(this.el("span","chip","📌 Angepinnt"));
+    if(post.priority!=="normal")top.append(this.el("span","chip",post.priority==="urgent"?"❗ Dringend":"⚠ Wichtig"));
+    if(top.children.length)item.append(top);
+    item.append(this.el("h3",null,post.title),this.el("div","board-body",post.body));
+    const date=post.created_at?.slice(0,10);
+    item.append(this.el("div","small",["Von "+(post.author||"Eltern"),date?this.dateLabel(date):"",post.expires?"Bis "+this.dateLabel(post.expires):""].filter(Boolean).join(" · ")));
+    const mid=this.data.board_reader_id,read=child?post.read:!!post.read_by?.[mid],isRecipient=child||(post.recipient_ids||[]).includes(mid);
+    if(!archived&&isRecipient){item.append(read?this.el("span","chip","✓ Gelesen"):this.button("✓ Gelesen bestätigen",()=>this.request("board_read",{post_id:post.id,revision:post.revision})));}
+    if(!child){
+      const statuses=this.el("div","chips");for(const id of post.recipient_ids||[])statuses.append(this.el("span","chip",(post.read_by?.[id]?"✓ ":"○ ")+this.memberName(id)));
+      item.append(statuses);
+      const actions=this.el("div","actions");actions.append(this.button("Bearbeiten",()=>this.openBoardEditor(post),"btn secondary"),
+        this.button("Löschen",()=>{if(confirm("Mitteilung endgültig löschen?"))this.request("board_post_delete",{post_id:post.id});},"btn secondary danger"));item.append(actions);
+    }
+    return item;
+  }
+  renderBoard(page,child=false) {
+    const manager=["admin","parent"].includes(this.data._role);
+    if(!manager&&!(child&&this.data._role==="child"))return;
+    if(child&&!this.data.board_enabled)return;
+    const card=this.el("section","panel board-panel");card.append(this.cardTitle("📌 Familien-Pinnbrett"));
+    if(!this.data.board_enabled){
+      card.append(this.el("p","small","Wichtige Mitteilungen für einzelne Familienmitglieder oder alle gemeinsam."));
+      card.append(this.button("Pinnbrett aktivieren",()=>this.request("board_settings_save",{enabled:true})));page.append(card);return;
+    }
+    const d=this.boardData(),actions=this.el("div","actions");
+    if(manager)actions.append(this.button("+ Mitteilung",()=>this.openBoardEditor()),this.button("Ausblenden",()=>{if(confirm("Pinnbrett ausblenden? Mitteilungen bleiben gespeichert, Handy-Hinweise werden pausiert."))this.request("board_settings_save",{enabled:false});},"btn secondary"));
+    if(!this.editBoard)actions.append(this.button("↻ Aktualisieren",()=>this.request("state"),"btn secondary"));card.append(actions);
+    if(this.data._role==="admin"){
+      const field=this.el("label","field");field.append(this.el("span","field-title","Mein Elternprofil für Lesebestätigungen"));
+      const sel=this.el("select"),none=this.el("option",null,"Nicht zugeordnet");none.value="";sel.append(none);
+      for(const m of this.data.members.filter(m=>m.role==="parent")){const o=this.el("option",null,m.name);o.value=m.id;sel.append(o);}
+      sel.value=this.data.board_reader_id||"";sel.addEventListener("change",()=>this.request("board_reader_save",{member_id:sel.value}));field.append(sel);card.append(field);
+    }
+    if(manager)this.renderBoardEditor(card);
+    if(d.unread.length)card.append(this.el("div","notice",d.unread.length+" ungelesene Mitteilung(en) für dich"));
+    if(!d.active.length)card.append(this.el("div","empty","Keine aktuellen Mitteilungen."));
+    const grid=this.el("div","board-grid");for(const p of d.active)grid.append(this.boardCard(p,child));card.append(grid);
+    if(manager&&d.archived.length){const archive=this.el("details");archive.open=this.boardArchiveOpen;archive.append(this.el("summary",null,"Abgelaufen ("+d.archived.length+")"));archive.addEventListener("toggle",()=>this.boardArchiveOpen=archive.open);
+      for(const p of d.archived)archive.append(this.boardCard(p,false,true));card.append(archive);}
+    page.append(card);
+  }
   renderToday(page) {
+    this.renderMoneyShortcut(page);this.renderPetShortcut(page);this.renderDocumentShortcut(page);this.renderReviewShortcut(page);
+    this.renderChatShortcut(page);
+    this.renderBoard(page);
     this.renderCockpit(page);
     const pending=this.data.tasks.filter(t=>!this.completedForAll(t));
     const today=new Date();
@@ -1590,7 +2771,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       const qStart=makeHour("Ab",cfg.quiet_start??21),qEnd=makeHour("Bis",cfg.quiet_end??7);
       center.append(qTimes);
       center.append(this.el("p","small","Während der Ruhezeit werden keine automatischen Handy-Erinnerungen gesendet. Terminerinnerungen können dadurch entfallen, wenn der Termin während der Ruhezeit beginnt. Testnachrichten kannst du weiterhin manuell versenden."));
-      const categories={tasks:"✅ Offene Aufgaben",schoolbag:"🎒 Schultasche am Vorabend",events:"📅 Eigene Family-Hub-Termine",birthday:"🎂 Geburtstage (nur Eltern)",work:"💼 Dienstbeginn (nur Eltern)"};
+      const categories={tasks:"✅ Offene Aufgaben",schoolbag:"🎒 Schultasche am Vorabend",events:"📅 Eigene Family-Hub-Termine",board:"📌 Pinnbrett-Mitteilungen",chat:"💬 Familienchat",pets:"🐾 Haustieraufgaben",documents:"📁 Dokumentenmappe",birthday:"🎂 Geburtstage (nur Eltern)",work:"💼 Dienstbeginn (nur Eltern)"};
       const checkboxes={};
       for(const m of this.data.members||[]){
         const panel=this.el("section","push-person-card");panel.style.setProperty("--person-accent",/^#[0-9a-fA-F]{6}$/.test(m.color||"")?m.color:"#6b90d6");
@@ -2597,7 +3778,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     welcome.append(quick);
     if(overdue) welcome.append(this.el("p", "notice", `⏰ Achtung: ${overdue} ${overdue===1?"Aufgabe ist":"Aufgaben sind"} schon überfällig.`));
     page.append(welcome);
-    if(this.tab==="today")this.renderCockpit(page,true);
+    if(this.tab==="today"){this.renderReviewShortcut(page,true);this.renderDocumentShortcut(page,true);this.renderPetShortcut(page,true);this.renderMoneyShortcut(page,true);this.renderChatShortcut(page,true);this.renderBoard(page,true);this.renderCockpit(page,true);}
     // Place the children's target immediately before the actual selected view.
     // Keeping it after the large welcome card avoids landing on the shortcuts.
     page.append(this.el("div","hub-content-start"));
@@ -2753,6 +3934,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(panel);
   }
   renderFamilyStats(page) {
+    this.renderReviewShortcut(page);
     const today=new Date(),start=this.monday(today),end=this.addDays(start,6);
     const from=this.isoDate(start),to=this.isoDate(end);
     const panel=this.el("section","panel");
@@ -2833,6 +4015,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     section.append(agenda);page.append(section);
   }
   renderChildSuccess(page) {
+    this.renderReviewShortcut(page,true);
     const me=this.data.members[0];
     const today=new Date();
     const start=this.monday(today);
@@ -3294,6 +4477,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(card);
   }
   renderTasks(page) {
+    if(["admin","parent"].includes(this.data._role)){const shortcut=this.el("section","panel");shortcut.append(this.cardTitle("📋 Aufgaben-Vorlagen"),this.button(this.data.task_templates_enabled?"Vorlagen öffnen":"Vorlagen einrichten",()=>this.openTemplates()));page.append(shortcut);}
     this.renderHousehold(page);
     const card=this.el("section","panel");card.append(this.cardTitle("Aufgaben & Haushalt"));
     card.append(this.button(this.editTask?"Bearbeitung abbrechen":"+ Neue Aufgabe",()=>{this.editTask=this.editTask?null:{title:"",description:"",due:"",priority:"normal",repeat:"none",points:0,assignees:[]};this.render();}));

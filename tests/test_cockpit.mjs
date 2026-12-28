@@ -128,3 +128,163 @@ d=p.vacationData(now);assert.equal(d.events.length,1);assert.equal(d.events[0].i
 page=new Node('main');p.renderVacation(page,true);assert.equal(page.children.length,1);
 p.data.vacation_enabled=false;page=new Node('main');p.renderVacation(page,true);assert.equal(page.children.length,0);
 console.log('Vacation: countdown, overnight shifts, explicit overrides, missing schedules, school breaks, annual counts, scoped display and form passed.');
+
+// Family board: pinned priority order, expiry, own unread state and form.
+const note={id:'n',title:'Morgen',body:'Schultasche vorbereiten',author:'Conny',created_at:'2026-12-27T12:00:00',expires:'2026-12-28',
+ priority:'normal',pinned:false,revision:1,recipient_ids:['a','b'],read_by:{b:'2026-12-27T12:30:00'}};
+const pinned={...note,id:'pinned',pinned:true,priority:'important',read_by:{}};
+const expired={...note,id:'old',expires:'2026-12-27'};
+p.data={...parentData,_role:'admin',board_enabled:true,board_reader_id:'a',board_posts:[note,pinned,expired]};
+d=p.boardData(now);assert.equal(d.active.length,2);assert.equal(d.active[0].id,'pinned');assert.equal(d.archived.length,1);assert.equal(d.unread.length,2);
+p.editBoard=null;page=new Node('main');p.renderBoard(page);assert.equal(page.children.length,1);
+p.openBoardEditor(note);
+const boardForm=new Node('section');p.renderBoardEditor(boardForm);
+boardForm.children[0].listeners.submit({preventDefault(){}});
+assert.equal(sent.type,'board_post_save');assert.equal(sent.payload.post_id,'n');assert.equal(sent.payload.revision,1);assert.equal(sent.payload.recipient_ids.join(','),'a,b');
+const minimal={id:'own',title:'Eigene Nachricht',body:'Text',author:'Conny',read:false,created_at:'2026-12-27',expires:'',priority:'normal',pinned:false,revision:1};
+p.data={...parentData,_role:'child',_member_id:'b',members:[members[1]],board_reader_id:'b',board_enabled:true,board_posts:[minimal,note,expired]};
+d=p.boardData(now);assert.equal(d.active.length,1);assert.equal(d.unread.length,1);assert.equal(d.archived.length,0);
+p.editBoard=null;page=new Node('main');p.renderBoard(page,true);assert.equal(page.children.length,1);
+p.data.board_enabled=false;page=new Node('main');p.renderBoard(page,true);assert.equal(page.children.length,0);
+console.log('Board: expiry, pin ordering, own-read state, child DTO scope and form payload passed.');
+
+// Chat view separates private state from the regular dashboard and sends server-bound identity.
+p.data={...parentData,_role:'admin',chat_enabled:true,chat_member_id:'a',chat_child_ids:['b'],board_reader_id:'a'};
+p.resetChat();p.tab='chat';
+const conversation={id:'chat1',name:'B',participants:[{id:'a',name:'A'},{id:'b',name:'B'}],unread:1,can_send:true,last:{body:'Hallo',sender_id:'b',seq:1,at:'2026-12-27T12:00:00'}};
+const index={member_id:'a',contacts:[{id:'b',name:'B'}],threads:[conversation],unread:1};
+const calls=[];
+p._hass={config:{time_zone:'Europe/Vienna'},callWS:async data=>{
+ calls.push(data);
+ if(data.type.endsWith('/chat_state'))return JSON.parse(JSON.stringify(index));
+ if(data.type.endsWith('/chat_messages'))return {thread_id:'chat1',member_id:'a',messages:[{seq:1,sender_id:'b',body:'Hallo',at:'2026-12-27T12:00:00',read_by:[]}],has_more:false};
+ if(data.type.endsWith('/chat_read'))return {ok:true};
+ if(data.type.endsWith('/chat_send'))return {thread_id:'chat1',seq:2};
+ throw Error('unexpected');
+}};
+await p.refreshChat();assert.equal(p.chatIndex.threads.length,1);
+p.chatThread='chat1';await p.refreshChat();assert.equal(p.chatMessages[0].body,'Hallo');
+assert(calls.some(c=>c.type.endsWith('/chat_read')&&c.through_seq===1&&c.member_id==='a'));
+page=new Node('main');p.renderChat(page);assert.equal(page.children.length,1);
+p.chatDraft='Antwort 😊';await p.sendChat();
+assert(calls.some(c=>c.type.endsWith('/chat_send')&&c.member_id==='a'&&c.thread_id==='chat1'&&c.body==='Antwort 😊'));
+p.resetChat();p.data={...p.data,_role:'child',chat_member_id:null,_tablet_mode:true};page=new Node('main');p.renderChatShortcut(page,true);assert.equal(page.children.length,1);
+assert.equal(p.chatMessages.length,0);
+console.log('Chat: separate view, personal identity on requests, read receipt and message send, shared-tablet warning passed.');
+
+// Money module: amounts remain integer cents and the two role views are isolated.
+assert.equal(p.moneyParse('1,25'),125);assert.equal(p.moneyParse('5.5'),550);
+assert.equal(p.moneyParse('0',true),0);
+for(const value of ['1,234','1e3','-1','10000.01','0'])assert.throws(()=>p.moneyParse(value));
+const account={member_id:'b',name:'B',balance_cents:1000,reserved_cents:400,available_cents:600,entry_count:1,
+ entries:[{date:'2026-12-28',note:'Taschengeld',cents:1000}],goals:[{id:'g',title:'Spiel',target_cents:800,reserved_cents:400}],
+ requests:[{id:'r',note:'Buch',cents:200,status:'pending'}],schedule:{frequency:'monthly',amount_cents:500,next_due:'2027-01-31'}};
+p.data={...parentData,_role:'admin',money_enabled:true};p.resetMoney();p.tab='money';
+p.moneyView={enabled:true,manager:true,member_id:null,accounts:[account]};p.moneySelected='b';
+page=new Node('main');p.renderMoney(page);assert.equal(page.children.length,1);
+p.data={...parentData,_role:'child',money_enabled:true,money_member_id:'b',members:[members[1]]};
+const childMoney={enabled:true,manager:false,member_id:'b',accounts:[account]};
+p.moneyView=childMoney;page=new Node('main');p.renderMoney(page);assert.equal(page.children.length,1);
+let moneyPayload;
+p._hass={config:{time_zone:'Europe/Vienna'},callWS:async data=>{moneyPayload=data;return childMoney;}};
+await p.moneyAction({member_id:'b',action:'request_create',amount_cents:125,note:'Buch'});
+assert.equal(moneyPayload.type,'bamlabs_family_hub/money_action');
+assert.equal(moneyPayload.member_id,'b');assert.equal(moneyPayload.amount_cents,125);assert(moneyPayload.client_id);
+assert.equal(p.moneyView.member_id,'b');
+p.data.money_member_id='other';await p.moneyCall('money_state');assert.equal(p.moneyView,null);
+console.log('Money: integer cents, manager and child render, authenticated payload and stale identity rejection passed.');
+
+// Pet manager: profile, task detail, history, manager/child view and identity.
+const pet={id:'pet1',name:'Hund',species:'Hund',archived:false,photo:''};
+const petTask={id:'pt',pet_id:'pet1',name:'Füttern',category:'feed',start:'2026-12-28',repeat:'daily',clock:'08:00',assignees:['b'],note:'',remind:true,occurrence:'2026-12-28',completed:false};
+const petData={enabled:true,manager:true,member_id:null,today:'2026-12-28',profiles:[pet],tasks:[petTask],history:[],people:members};
+p.data={...parentData,_role:'admin',pets_enabled:true};p.resetPets();p.tab='pets';p.petView=petData;p.petSelected='pet1';
+page=new Node('main');p.renderPets(page);assert.equal(page.children.length,1);
+p.data={...parentData,_role:'child',_member_id:'b',pets_enabled:true};p.petView={...petData,manager:false,member_id:'b',people:[]};
+page=new Node('main');p.renderPets(page);assert.equal(page.children.length,1);
+let petPayload;p._hass={callWS:async data=>{petPayload=data;return {...petData,manager:false,member_id:'b',people:[]};}};
+await p.petAction({action:'complete',task_id:'pt',occurrence:'2026-12-28'});
+assert.equal(petPayload.type,'bamlabs_family_hub/pet_action');assert.equal(petPayload.task_id,'pt');assert.equal(petPayload.occurrence,'2026-12-28');
+p.data._member_id='other';await p.petCall('pet_state');assert.equal(p.petView,null);
+console.log('Pets: parent/child render, completion payload and stale identity rejection passed.');
+
+// Documents: date states, parent/child views, personal identity and filtered record payload.
+Node.prototype.replaceChildren=function(...nodes){this.children=nodes;};
+const doc={id:'doc1',title:'Reisepass',category:'identity',owner_id:'b',owner_name:'B',expires:'2027-01-05',days_left:8,reference:'Mappe',note:'',contact_name:'',phone:'',email:'',shared_ids:['b'],reminder_ids:[],reminder_days:30,archived:false};
+const docData={enabled:true,manager:true,member_id:null,today:'2026-12-28',records:[doc],people:members};
+p.data={...parentData,_role:'admin',documents_enabled:true};p.resetDocuments();p.tab='documents';p.documentView=docData;
+assert.equal(p.documentStatus(doc)[1],'soon');assert.equal(p.documentStatus({...doc,days_left:-1})[1],'late');
+page=new Node('main');p.renderDocuments(page);assert.equal(page.children.length,1);
+p.data={...parentData,_role:'child',_member_id:'b',documents_enabled:true};p.documentView={...docData,manager:false,member_id:'b',people:[]};
+page=new Node('main');p.renderDocuments(page);assert.equal(page.children.length,1);
+let docPayload;p._hass={callWS:async data=>{docPayload=data;return {...docData,manager:false,member_id:'b',people:[]};}};
+await p.documentCall('document_state');assert.equal(docPayload.type,'bamlabs_family_hub/document_state');
+p.data._member_id='other';await p.documentCall('document_state');assert.equal(p.documentView,null);
+console.log('Documents: date indicators, role views, personal request and stale identity rejection passed.');
+
+// Print planner: selected people, recurring events, dates, shift exceptions, opt-in external calendar.
+const printSnap={start:'2026-12-28',end:'2027-01-03',data:{...parentData,
+ school_plan:[{member_id:'b',weekday:0,title:'Mathe',time:'08:00'}],
+ school_absences:[{member_id:'b',start:'2026-12-28',end:'2026-12-28',kind:'holiday'}],
+ work_exceptions:[{member_id:'a',date:'2026-12-28',kind:'free'}],
+ calendar_members:{'calendar.a':'a'}},pets:[{date:'2026-12-28',name:'Füttern',pet_name:'Hund',assignees:['b'],clock:'07:00',completed:false}]};
+const prefs={events:true,tasks:true,school:true,work:true,birthdays:true,pets:true,external:true,completed:false,shared:true};
+const ext=[{calendar:'calendar.a',title:'HA Termin',start:'2026-12-28T23:30:00Z',end:'2026-12-29T01:00:00Z',all_day:false}];
+p._hass={config:{time_zone:'Europe/Vienna'}};
+let printModel=p.buildPrintWeek(printSnap,prefs,null,ext);
+assert.equal(printModel.days.length,7);
+assert(printModel.days[0].rows.some(r=>r.title==='Ferien'));
+assert(!printModel.days[0].rows.some(r=>r.title==='Mathe'));
+assert(printModel.days[0].rows.some(r=>r.kind==='pets'));
+assert(printModel.days[0].rows.some(r=>r.kind==='work'&&r.title==='Frei'));
+assert(printModel.days[1].rows.some(r=>r.title==='HA Termin'&&r.time==='00:30'));
+assert(!printModel.days[0].rows.some(r=>r.kind==='tasks'&&r.who==='A'));
+const onlyChild=p.buildPrintWeek(printSnap,{...prefs,external:false},['b'],ext);
+assert(!onlyChild.days.some(d=>d.rows.some(r=>r.kind==='work'||r.title==='HA Termin')));
+assert(onlyChild.days[0].rows.some(r=>r.kind==='birthdays'&&r.who==='B'));
+assert(p.buildPrintWeek(printSnap,{...prefs,completed:true},null,[]).days[0].rows.some(r=>r.kind==='tasks'&&r.done));
+page=new Node('main');p.appendPrintContent(ctx.document,page,printModel,'grid');assert.equal(page.children.length,3);
+p.data={...parentData,_role:'admin'};p.resetPrintWeek();p.tab='printweek';p.printAnchor=new Date('2026-12-28T12:00:00');p.printPrefs=prefs;p.printPeople=null;p.printFormat='grid';
+let printRequest;p._hass={config:{time_zone:'Europe/Vienna'},callWS:async data=>{printRequest=data;return printSnap;}};
+await p.loadPrintWeek();assert.equal(printRequest.type,'bamlabs_family_hub/print_week');assert.equal(printRequest.start,'2026-12-28');
+page=new Node('main');p.renderPrintWeek(page);assert.equal(page.children.length,1);
+console.log('Print week: selected profiles, date handling, schedule exceptions, formatting and bounded snapshot passed.');
+const popupDoc={head:new Node('head'),body:new Node('body'),createElement:t=>new Node(t)};
+let invokedPrint=0;const popup={document:popupDoc,opener:{},print:()=>invokedPrint++};
+ctx.window={open:()=>popup};p.openPrintDialog(printModel);
+assert.equal(popup.opener,null);assert.equal(popupDoc.head.children[0].tag,'style');
+assert(popupDoc.head.children[0].textContent.includes('size:A4 landscape'));
+popupDoc.body.querySelector('button').listeners.click();assert.equal(invokedPrint,1);
+console.log('Print window: safe DOM construction, A4 CSS and print-button action passed (mock browser).');
+
+// Task templates: editable preset copies, date offsets, row selections, and normal task state update.
+const template={id:'preset:cleaning',name:'Wochenputz',revision:1,builtin:true,rows:[{title:'Zimmer',description:'',offset:0,points:0,priority:'normal',repeat:'none'},{title:'Wäsche',description:'',offset:2,points:5,priority:'normal',repeat:'weekly'}]};
+const templateData={enabled:true,templates:[template],people:members};
+p.data={...parentData,_role:'admin',task_templates_enabled:true};p.resetTemplates();p.tab='templates';p.templateView=templateData;
+page=new Node('main');p.renderTemplates(page);assert.equal(page.children.length,1);
+p.startTemplateEdit(template,true);assert.equal(p.templateDraft.id,'');assert.equal(p.templateDraft.rows.length,2);
+p.templateDraft.rows[0].title='Changed';assert.equal(template.rows[0].title,'Zimmer');
+page=new Node('main');p.renderTemplates(page);assert.equal(page.children.length,1);
+p.startTemplateApply(template);assert.equal(p.templateApply.rows.length,2);
+assert.equal(p.templateApply.rows[1].due,p.isoDate(p.addDays(new Date(p.templateApply.base+'T12:00:00'),2)));
+page=new Node('main');p.renderTemplates(page);assert.equal(page.children.length,1);
+let templateRequest;p._hass={callWS:async data=>{templateRequest=data;return {...templateData,created:1,duplicate:false,tasks:[{id:'fresh',title:'Zimmer'}]};}};
+await p.templateAction({action:'apply',template_id:template.id,revision:1,client_id:'batch',items:[{index:0,due:'2026-12-28',points:2,assignees:['b']}]});
+assert.equal(templateRequest.type,'bamlabs_family_hub/task_template_action');assert.equal(templateRequest.items[0].points,2);
+assert.equal(p.data.tasks[0].id,'fresh');assert.equal(p.templateApply,null);
+console.log('Task templates: preset copy, edit and apply forms, date offsets, server payload and task state passed.');
+
+// Weekly review: neutral comparison, future-day labels, personal view, settings and identity check.
+const reviewPerson={member_id:'b',name:'B',avatar:'🙂',totals:{tasks:2,steps:3,stars:5},previous:{tasks:1,steps:3,stars:2},active_days:3,highlights:['tasks','regular'],
+ days:Array.from({length:7},(_,i)=>({date:p.isoDate(p.addDays(new Date('2026-12-28T12:00:00'),i)),counts:i<3?{tasks:i,steps:1,stars:0}:null}))};
+const reviewData={settings:{enabled:true,children:true,family_goal:true},manager:true,member_id:null,offset:0,start:'2026-12-28',end:'2027-01-03',through:'2026-12-30',previous_start:'2026-12-21',previous_through:'2026-12-23',today:'2026-12-30',profiles:[reviewPerson],total:reviewPerson.totals,
+ goal:{goal:10,count:5,reward_title:'Ausflug',reward_emoji:'🎁',reward_unlocked:false,reward_claimed:false}};
+p.data={...parentData,_role:'admin',weekly_review_settings:reviewData.settings};p.resetReview();p.tab='review';p.reviewView=reviewData;
+page=new Node('main');p.renderReview(page);assert.equal(page.children.length,1);
+p.data={...parentData,_role:'child',_member_id:'b',weekly_review_settings:reviewData.settings};
+p.reviewView={...reviewData,manager:false,member_id:'b'};
+page=new Node('main');p.renderReview(page);assert.equal(page.children.length,1);
+let reviewPayload;p._hass={callWS:async data=>{reviewPayload=data;return {...reviewData,manager:false,member_id:'b',offset:1,goal:null};}};
+await p.reviewCall('weekly_review',{offset:1});assert.equal(reviewPayload.type,'bamlabs_family_hub/weekly_review');assert.equal(reviewPayload.offset,1);assert.equal(p.reviewOffset,1);
+p.data._member_id='other';await p.reviewCall('weekly_review',{offset:0});assert.equal(p.reviewView,null);
+console.log('Weekly review: role-specific view, daily activity, week navigation and stale profile rejection passed.');
