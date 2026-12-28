@@ -1,5 +1,5 @@
 /* BamLabs Family Hub — no external libraries, local Home Assistant storage. */
-const FAMILY_HUB_UI_VERSION = "1.21.1";
+const FAMILY_HUB_UI_VERSION = "1.24.0";
 class BamLabsFamilyHubPanel extends HTMLElement {
   constructor() {
     super();
@@ -104,8 +104,9 @@ class BamLabsFamilyHubPanel extends HTMLElement {
         }
       }, 10000);
     }
+    if(!this.chatUnlockHandler){this.chatUnlockHandler=()=>this.unlockChatTone();this.addEventListener("pointerdown",this.chatUnlockHandler);}
     if(!this.chatTimer)this.chatTimer=setInterval(()=>{
-      if(this.isConnected&&this.loaded&&!document.hidden&&this.tab==="chat"&&!this.busy&&!this.chatSettingsOpen)this.refreshChat();
+      if(this.isConnected&&this.loaded&&!document.hidden&&!this.busy){this.refreshChatBadge().then(()=>{if(this.tab==="chat"&&!this.chatSettingsOpen)this.refreshChat();});}
     },5000);
     if (!this._syncInterval) {
       this._syncInterval = setInterval(() => {
@@ -114,13 +115,16 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     }
   }
   disconnectedCallback() {
-    if(this.chatTimer)clearInterval(this.chatTimer);this.chatTimer=null;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();
+    if(this.chatUnlockHandler){this.removeEventListener("pointerdown",this.chatUnlockHandler);this.chatUnlockHandler=null;}
+    if(this.chatAudio){this.chatAudio.close().catch(()=>{});this.chatAudio=null;}this.chatBadgeSeen=null;
+    if(this.chatTimer)clearInterval(this.chatTimer);this.chatTimer=null;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetGifts();this.resetFamilyGoals();this.resetPrintWeek();this.resetTemplates();this.resetReview();
     if (this._displayInterval) clearInterval(this._displayInterval);
     this._displayInterval=null;
     if (this._syncInterval) clearInterval(this._syncInterval);
     this._syncInterval = null;
   }
   set hass(value) {
+    if(this.giftSessionUid!==value?.user?.id){this.chatBadgeSeen=null;this.resetChat();this.resetFamilyGoals();this.giftSessionUid=value?.user?.id;this.resetGifts();if(["gifts","chat","goals"].includes(this.tab)){this.tab="today";this.render();}}
     this._hass = value;
     if (!this.loaded && !this.busy) this.load();
   }
@@ -129,7 +133,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.busy = true;
     try {
       this.data = await this._hass.callWS({type:"bamlabs_family_hub/tablet_enter"});
-      this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();
+      this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetGifts();this.resetFamilyGoals();this.resetPrintWeek();this.resetTemplates();this.resetReview();
       this.tab = "today";
       this.mealWeekData = null;
       this.loaded = true;
@@ -248,7 +252,50 @@ class BamLabsFamilyHubPanel extends HTMLElement {
   memberName(id) { return this.data.members.find(m=>m.id===id)?.name || "Unbekannt"; }
   completedFor(task, mid) {return (task.done_members || (task.done ? task.assignees || [] : [])).includes(mid);}
   completedForAll(task) {return (task.assignees || []).length ? task.assignees.every(mid=>this.completedFor(task,mid)) : !!task.done;}
-  setTaskMember(taskId, memberId) {return this.request("task_toggle",{task_id:taskId,member_id:memberId});}
+  checklistReady(task,mid) {
+    return !(task.checklist||[]).length||this.completedFor(task,mid)||(!task.assignees?.length&&task.done)||
+      (task.checklist_progress?.[mid]||[]).length===task.checklist.length;
+  }
+  setTaskMember(taskId, memberId) {
+    const task=this.data.tasks.find(t=>t.id===taskId);
+    if(task&&!this.checklistReady(task,memberId)){
+      this.checklistOpen??=new Set();this.checklistOpen.add(taskId);this.tab="tasks";this.taskFilter=memberId||"";this.editTask=null;this.render();return;
+    }
+    return this.request("task_toggle",{task_id:taskId,member_id:memberId});
+  }
+  checklistEditor(value,change=null) {
+    const field=this.el("label","field full");field.append(this.el("span","field-title","📋 Checkliste (optional)"));
+    const input=this.el("textarea");input.value=(value||[]).join("\n");input.rows=4;input.maxLength=4830;
+    input.placeholder="Ein Schritt pro Zeile, z. B.\nHefte einpacken\nJausenbox vorbereiten";
+    const read=()=>input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    if(change)input.addEventListener("input",()=>change(read()));
+    field.append(input,this.el("span","small","Bis zu 30 Schritte, je 160 Zeichen. Nach allen Schritten die Aufgabe als erledigt markieren."));
+    return {field,input,read};
+  }
+  renderTaskChecklist(task,child=false) {
+    const box=this.el("details","task-checklist");const steps=task.checklist||[];
+    const people=child?[this.data._member_id]:(task.assignees?.length?task.assignees:[""]);
+    const doneCount=mid=>this.completedFor(task,mid)||(!task.assignees?.length&&task.done)?steps.length:(task.checklist_progress?.[mid]||[]).length;
+    const total=people.length*steps.length,done=people.reduce((n,mid)=>n+doneCount(mid),0);
+    box.append(this.el("summary",null,"📋 "+done+"/"+total+" Schritte"));
+    this.checklistOpen??=new Set();box.open=this.checklistOpen.has(task.id);
+    box.addEventListener("toggle",()=>{if(box.open)this.checklistOpen.add(task.id);else this.checklistOpen.delete(task.id);});
+    for(const mid of people){
+      const group=this.el("div","task-checklist-person");
+      const finished=child?!!task.done:(mid?this.completedFor(task,mid):!!task.done);
+      const checked=new Set(task.checklist_progress?.[mid]||[]);
+      if(!child&&people.length>1)group.append(this.el("strong",null,this.memberName(mid)+" · "+doneCount(mid)+"/"+steps.length));
+      for(const [index,step] of steps.entries()){
+        const label=this.el("label","person-choice task-checklist-step"),cb=this.el("input","check");
+        cb.type="checkbox";cb.checked=finished||checked.has(index);cb.disabled=this.busy||finished;
+        cb.addEventListener("change",()=>{this.checklistOpen.add(task.id);this.request("task_checklist_set",{task_id:task.id,member_id:mid,index,step,checked:cb.checked});});
+        label.append(cb,this.el("span",null,step));group.append(label);
+      }
+      group.append(this.el("p","small",finished?"Zum Ändern zuerst die Aufgabe wieder öffnen.":doneCount(mid)===steps.length?"Alle Schritte geschafft! Jetzt die Aufgabe als erledigt markieren.":"Alle Schritte abhaken, dann Aufgabe abschließen."));
+      box.append(group);
+    }
+    return box;
+  }
 
   dateLabel(value) { if (!value) return "Ohne Fälligkeit"; const [y,m,d]=value.split("-"); return `${d}.${m}.${y}`; }
   button(text, action, cls="btn") {
@@ -277,6 +324,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       .money-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:12px 0}.money-stat{background:var(--secondary-background-color,#f3f5f8);border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}.money-stat strong{font-size:clamp(20px,4vw,27px);overflow-wrap:anywhere}.money-section{margin-top:20px;border-top:1px solid var(--divider-color,#dfe5ee);padding-top:12px}.money-goal{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;margin:10px 0;padding:12px;display:flex;flex-direction:column;gap:8px}.money-positive{color:#2e9b65;white-space:nowrap}.money-negative{color:#d85b53;white-space:nowrap}
       .chat-layout{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,2.4fr);gap:14px;margin-top:12px}.chat-list{display:flex;flex-direction:column;gap:8px;min-width:0}.chat-contact{display:flex;flex-direction:column;text-align:left;overflow-wrap:anywhere;gap:4px;padding:12px;border:1px solid var(--divider-color,#dfe5ee);border-radius:11px;color:var(--primary-text-color);background:var(--card-background-color,#fff);cursor:pointer}.chat-contact.selected{border-color:var(--primary-color,#1976d2)}.chat-conversation{min-width:0;border:1px solid var(--divider-color,#dfe5ee);border-radius:14px;padding:12px}.chat-history{display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:52vh;min-height:180px;padding:8px}.chat-bubble{align-self:flex-start;border-radius:12px;background:var(--secondary-background-color,#edf0f5);max-width:85%;padding:10px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}.chat-bubble.mine{align-self:flex-end;background:var(--primary-color,#1976d2);color:var(--text-primary-color,#fff)}.chat-bubble.mine .small{color:inherit}.chat-text{white-space:pre-wrap;overflow-wrap:anywhere}.chat-compose{display:flex;gap:8px;align-items:flex-end;margin-top:12px}.chat-composer{min-width:0;flex:1;resize:vertical;font:inherit}@media(max-width:720px){.chat-layout{grid-template-columns:1fr}.chat-list{max-height:30vh;overflow:auto}.chat-history{max-height:48vh}}
       .board-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;margin-top:12px}.board-note{border:1px solid var(--divider-color,#dfe5ee);border-left:5px solid #5792d7;border-radius:12px;padding:14px;min-width:0;background:var(--card-background-color,#fff);display:flex;flex-direction:column;gap:8px}.board-note h3{margin:0}.board-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}.board-note .actions{flex-wrap:wrap}.board-editor{margin-top:12px}
+      .task-checklist{margin-top:8px;max-width:100%;font-size:14px}.task-checklist summary{cursor:pointer;font-weight:650;padding:7px 0}.task-checklist-person{padding:7px 0;border-top:1px solid var(--divider-color,#dfe5ee)}.task-checklist-step{overflow-wrap:anywhere;align-items:flex-start;min-height:36px}.task-checklist-step input{flex-shrink:0}.task-checklist-person p{margin:5px 0}
       .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.panel{padding:21px;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#dfe5ee);border-radius:18px;box-shadow:0 2px 10px #00000008;margin-bottom:16px}.stat{font-size:32px;font-weight:800;margin-top:10px}.heading{font-size:19px;margin:0 0 16px}.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.btn{padding:10px 14px;border-radius:10px;background:#1464db;border:1px solid #1464db;color:#fff;font-weight:650}.secondary{background:transparent;color:var(--primary-text-color,#192238);border-color:var(--divider-color,#cfd6df)}.danger{color:#c32929}.list{display:grid;gap:12px;margin-top:12px}.item{display:flex;align-items:center;gap:13px;border:1px solid var(--divider-color,#e4e8ef);border-radius:12px;padding:12px}.item-main{flex:1;min-width:0}.item-title{font-weight:700;overflow-wrap:anywhere}.desc{font-size:13px;white-space:pre-wrap;margin-top:5px;color:var(--secondary-text-color,#697386)}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.chip{display:inline-block;padding:4px 9px;border-radius:999px;background:var(--secondary-background-color,#eef1f6);font-size:12px}.dot{width:15px;height:15px;border-radius:50%;flex-shrink:0;border:1px solid #0002}.check{width:21px;height:21px;cursor:pointer}.done .item-title{text-decoration:line-through;opacity:.6}.field{display:grid;gap:5px;font-weight:650;font-size:14px}.field input,.field textarea,.field select{width:100%;min-height:39px;color:var(--primary-text-color,#192238);background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#cbd3de);border-radius:9px;padding:9px}.field textarea{min-height:86px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:15px 0}.full{grid-column:1/-1}.colors{display:flex;gap:8px;flex-wrap:wrap}.person-choice{display:flex;gap:7px;align-items:center;padding:6px 0}.save-success{padding:14px 17px;border-radius:12px;background:#e4f7e9;color:#195c31;font-weight:750;margin:0 0 15px;border:1px solid #a5dfb6}.notice{padding:13px 15px;border-radius:10px;background:#fff2dd;color:#6f4a0b;margin-bottom:15px}.empty{color:var(--secondary-text-color,#697386);padding:24px 0;text-align:center}.footer{margin-top:35px;text-align:center}.tag-high{color:#ba3d25}.muted{color:var(--secondary-text-color,#697386)}.calbar{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:12px 0 18px}.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.calday{min-height:104px;border:1px solid var(--divider-color,#dfe5ee);border-radius:10px;padding:6px;min-width:0;background:var(--card-background-color,#fff)}.calday.outside{opacity:.48}.daynum{font-weight:750;margin-bottom:6px}.calentry{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;border:0;border-left:4px solid #1464db;background:var(--secondary-background-color,#eef1f6);text-align:left;border-radius:5px;margin:3px 0;padding:5px;color:var(--primary-text-color,#192238);font-size:12px}.calweek{display:grid;gap:9px}.calendar-stack{display:grid;gap:7px}.calhead{font-size:12px;text-align:center;font-weight:700;padding:8px 2px;color:var(--secondary-text-color,#697386)}.child-calgrid .child-calday{min-height:64px;text-align:center}.child-cal-dot{font-size:11px;color:var(--primary-color,#1464db);font-weight:700;margin-top:4px}.caldate{font-weight:750;margin:8px 0}.calfilters{display:flex;gap:7px;flex-wrap:wrap}
       .week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px}.week-column{border:1px solid var(--divider-color,#dfe5ee);border-radius:12px;padding:10px;min-width:0}.week-column.today{border-color:var(--primary-color,#1464db);border-width:2px}.week-card{padding:8px;margin-top:9px;background:var(--secondary-background-color,#eef1f6);border-radius:9px;border-left:4px solid #1464db;overflow-wrap:anywhere;font-size:13px}.week-card .check{width:18px;height:18px}.week-check{display:flex;gap:8px;align-items:flex-start}.week-meta{font-size:11px;opacity:.8;margin-top:4px}.week-summary{margin:10px 0 18px}.week-column h3{font-size:14px;margin:0 0 7px}.week-column .small{font-size:11px} .progress-person{border-top:1px solid var(--divider-color,#dfe5ee);padding:14px 0;display:grid;gap:8px}.progress-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}.progress-track{height:12px;background:var(--secondary-background-color,#eef1f6);border-radius:999px;overflow:hidden}.progress-fill{height:100%;border-radius:999px;transition:width .2s}.progress-person .btn{justify-self:start} 
       .child-welcome{margin-bottom:16px}.child-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}.child-stat{display:grid;gap:4px;align-content:center;border-radius:13px;background:var(--secondary-background-color,#eef1f6);padding:12px;text-align:center}.child-stat-number{font-size:24px;font-weight:800}.child-task{min-height:62px;cursor:pointer}.child-task .check{width:28px;height:28px;flex-shrink:0}.child-action{min-height:48px;margin-top:12px}
@@ -357,6 +405,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     tools.append(this.el("span","small",versionText));
     const reload=this.button("🔄 Aktualisieren",()=>this.reloadHub(),"btn secondary");
     reload.title="Oberfläche neu laden. Neue Versionen über den Marketplace installieren.";
+    if(this.data.chat_enabled&&this.data.chat_member_id){const bell=this.button("🔔"+(this.data.chat_unread?" "+this.data.chat_unread:""),()=>this.openChat(),"btn secondary chat-bell");bell.setAttribute("aria-label",(this.data.chat_unread||0)+" ungelesene Chat-Nachrichten – Chat öffnen");bell.title="Familienchat öffnen";tools.append(bell);}
     tools.append(reload);
     header.append(left,tools);page.append(header);
     if(this.backendVersion && this.backendVersion!==FAMILY_HUB_UI_VERSION && this.backendVersion!=="nicht abrufbar") {
@@ -392,12 +441,12 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(assignedParent){const schoolTab=tabs.find(t=>t[0]==="school");if(schoolTab){schoolTab[0]="work";schoolTab[1]="💼 Mein Dienstplan";}}
     if(this.data._meal_planner_available) tabs.push(["meals","🍽️ Unser Essen"]);
     if(this.data._role==="parent"){const i=tabs.findIndex(t=>t[0]==="settings");if(i>=0)tabs.splice(i,1);if(this.tab==="settings")this.tab="today";}
-    const extraTabs=["more","board","chat","money","pets","documents","review","templates","cockpit"];
+    const extraTabs=["more","board","chat","money","pets","documents","review","templates","cockpit","gifts","goals"];
     const modules=this.additionalModules();
     const unread=modules.reduce((sum,m)=>sum+m.unread,0);
     if(modules.length||extraTabs.includes(this.tab)||(child&&this.data._tablet_mode&&(this.data.chat_enabled||this.data.money_enabled||this.data.documents_enabled)))tabs.splice(1,0,["more","⋯ Mehr"+(unread?" ("+unread+")":"")]);
     tabs.forEach(([id,label])=>{
-      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.editBoard=null;this.cockpitEdit=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${this.tab===id||(id==="more"&&extraTabs.includes(this.tab))?"selected":""}`));
+      nav.append(this.button(label,()=>{this.tab=id;this.editMember=null;this.editTask=null;this.editLearning=null;this.editEvent=null;this.editVacation=null;this.editBoard=null;this.cockpitEdit=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetGifts();this.resetFamilyGoals();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.render();if(id==="meals")this.loadMealWeek();if((id==="calendar"||id==="week"||id==="dayplan")&&!child)this.refreshExternalEvents();},`tab ${id==="more"?"chat-more-nav ":""}${this.tab===id||(id==="more"&&extraTabs.includes(this.tab))?"selected":""}`));
     });page.append(nav);
     if(this.savedNotice) page.append(this.el("div","save-success",this.savedNotice));
     if(this.error) page.append(this.el("div","notice",`Hinweis: ${this.error}`));
@@ -411,6 +460,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     else if(this.tab==="templates"){this.renderTemplates(page);}
     else if(this.tab==="printweek"){this.renderPrintWeek(page);}
     else if(this.tab==="documents"){this.renderDocuments(page);}
+    else if(this.tab==="gifts"){this.renderGifts(page);}
+    else if(this.tab==="goals"){this.renderFamilyGoals(page);}
     else if(this.tab==="pets"){this.renderPets(page);}
     else if(this.tab==="money"){this.renderMoney(page);}
     else if(this.tab==="chat"){this.renderChat(page);}
@@ -451,7 +502,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     this.busy=true;
     try {
       this.data=await this._hass.callWS({type:"bamlabs_family_hub/tablet_select", member_id:memberId});
-      this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();
+      this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetGifts();this.resetFamilyGoals();this.resetPrintWeek();this.resetTemplates();this.resetReview();
       this.tab="today";
       this.error="";
       this.savedNotice="";
@@ -642,6 +693,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       const body=this.el("div","item-main");body.append(this.el("strong",null,person.name),this.el("div","small",next.date.toLocaleDateString("de-AT",{day:"numeric",month:"long"})));
       row.append(body,this.el("strong","birthday-countdown",next.days===0?"🎉 Heute!":next.days===1?"Morgen!":`Noch ${next.days} Tage`));card.append(row);
     });
+    if(!compact&&["admin","parent"].includes(this.data._role))card.append(this.button("🎁 Geschenkplaner",()=>this.openGifts(),"btn secondary"));
     page.append(card);
   }
   renderFamilyOverview(page, today, iso, due, events) {
@@ -834,7 +886,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(!this.isConnected||!this.loaded||this.busy||!["today","more","board","cockpit"].includes(this.tab)||this.cockpitEdit||this.childForm||this.editBoard||this.displayMode||document.hidden||this.cockpitPending)return;
     if(!["admin","parent","child"].includes(this.data._role))return;
     const old=this.data,activeTab=this.tab;this.cockpitPending=true;
-    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab===activeTab&&!this.cockpitEdit&&!this.childForm&&!this.editBoard){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.tab="today";}this.data=result;this.render();}}
+    try{const result=await this._hass.callWS({type:"bamlabs_family_hub/state"});if(this.data===old&&!this.busy&&this.tab===activeTab&&!this.cockpitEdit&&!this.childForm&&!this.editBoard){if(result._role!==old._role||result._member_id!==old._member_id){this.externalEvents=[];this.externalSources=[];this.externalRange="";this.cockpitMember=null;this.taskFilter="";this.editLearning=null;this.learningFilter="";this.editVacation=null;this.editBoard=null;this.boardArchiveOpen=false;this.resetChat();this.resetMoney();this.resetPets();this.resetDocuments();this.resetGifts();this.resetFamilyGoals();this.resetPrintWeek();this.resetTemplates();this.resetReview();this.tab="today";}this.data=result;this.render();}}
     catch(e){if(this.data===old&&!this.busy){if(e.code==="unauthorized"){this.externalEvents=[];this.externalSources=[];this.data={members:[],tasks:[],events:[]};this.loaded=false;}this.error="Cockpit konnte nicht aktualisiert werden: "+(e.message||String(e));this.render();}}
     finally{this.cockpitPending=false;}
   }
@@ -853,6 +905,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(manager||(child&&d.money_enabled&&d.money_member_id&&!d._tablet_mode))push("money","💰 Taschengeld & Sparen",d.money_enabled,()=>this.openMoney());
     if(manager||(child&&d.pets_enabled&&d._member_id))push("pets","🐾 Haustiermanager",d.pets_enabled,()=>this.openPets());
     if(manager||(child&&d.documents_enabled&&d._member_id&&!d._tablet_mode))push("documents","📁 Dokumentenmappe",d.documents_enabled,()=>this.openDocuments());
+    if(manager||(child&&d.family_goals_enabled))push("goals","🏆 Familienziele",d.family_goals_enabled,()=>this.openFamilyGoals());
+    if(manager)push("gifts","🎁 Geburtstage & Geschenke",d.gift_enabled,()=>this.openGifts());
     const review=d.weekly_review_settings||{};
     if(manager||(child&&review.enabled&&review.children!==false&&d._member_id))push("review","📊 Wochenrückblick",review.enabled,()=>this.openReview());
     if(manager)push("templates","📋 Aufgaben-Vorlagen",d.task_templates_enabled,()=>this.openTemplates());
@@ -873,7 +927,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       const grid=this.el("div","module-menu-grid");
       for(const module of group){
         const button=this.button("",module.action,"module-menu-button");
-        button.append(this.el("strong",null,module.title),this.el("span","module-menu-caption",enabled?(module.unread?module.unread+" ungelesen":"Öffnen"):"Einrichten"));
+        button.append(this.el("strong",null,module.title),this.el("span","module-menu-caption"+(module.id==="chat"?" chat-module-caption":""),enabled?(module.unread?module.unread+" ungelesen":"Öffnen"):"Einrichten"));
         grid.append(button);
       }
       panel.append(grid);
@@ -1039,11 +1093,11 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     }}finally{if(token===this.templateEpoch)this.templateBusy=false;}
   }
   templateAction(payload){return this.templateCall("task_template_action",payload);}
-  templateBlank(){return {title:"",description:"",offset:0,points:0,priority:"normal",repeat:"none"};}
+  templateBlank(){return {title:"",description:"",offset:0,points:0,priority:"normal",repeat:"none",checklist:[]};}
   startTemplateEdit(t=null,copy=false) {
     this.templateApply=null;this.templateError="";this.templateNotice="";
     this.templateDraft={id:copy?"":t?.id||"",revision:copy?0:t?.revision||0,name:t?(copy?t.name+" – Kopie":t.name):"",
-      rows:t?t.rows.map(r=>({...r})):[this.templateBlank()],client_id:this.templateNonce()};
+      rows:t?t.rows.map(r=>({...r,checklist:[...(r.checklist||[])]})):[this.templateBlank()],client_id:this.templateNonce()};
     this.render();
   }
   startTemplateApply(t) {
@@ -1076,7 +1130,8 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       priority.input.addEventListener("change",()=>r.priority=priority.input.value);
       const repeat=this.petSelect("Wiederholung",[["none","Einmalig"],["daily","Täglich"],["weekly","Wöchentlich"],["biweekly","Alle zwei Wochen"],["monthly","Monatlich"],["yearly","Jährlich"]],r.repeat);
       repeat.input.addEventListener("change",()=>r.repeat=repeat.input.value);
-      grid.append(title.field,desc.field,offset.field,points.field,priority.field,repeat.field);row.append(grid);
+      const checklist=this.checklistEditor(r.checklist,v=>r.checklist=v);
+      grid.append(title.field,desc.field,offset.field,points.field,priority.field,repeat.field,checklist.field);row.append(grid);
       const act=this.el("div","actions");
       if(i>0)act.append(this.button("↑ Nach oben",()=>{[d.rows[i-1],d.rows[i]]=[d.rows[i],d.rows[i-1]];this.render();},"btn secondary"));
       if(i<d.rows.length-1)act.append(this.button("↓ Nach unten",()=>{[d.rows[i+1],d.rows[i]]=[d.rows[i],d.rows[i+1]];this.render();},"btn secondary"));
@@ -1108,6 +1163,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       const row=this.el("section","template-row full"),line=this.el("label","person-choice");
       const on=this.el("input");on.type="checkbox";on.checked=r.enabled;line.append(on,this.el("strong",null,r.title));row.append(line);
       if(r.description)row.append(this.el("p","small",r.description));
+      if(r.checklist?.length)row.append(this.el("p","small","📋 "+r.checklist.length+" Schritte: "+r.checklist.join(" · ")));
       if(r.repeat!=="none")row.append(this.el("p","small","Wiederholung: "+({daily:"Täglich",weekly:"Wöchentlich",biweekly:"Alle zwei Wochen",monthly:"Monatlich",yearly:"Jährlich"}[r.repeat]||r.repeat)));
       const fields=this.el("div","formgrid");
       const due=this.templateBindField("Fällig am","date",r.due,v=>r.due=v);
@@ -1135,7 +1191,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     card.append(form);parent.append(card);
   }
   renderTemplates(page) {
-    const card=this.el("section","panel");card.append(this.cardTitle("📋 Aufgaben-Vorlagen"));
+    const card=this.el("section","panel");card.append(this.cardTitle("📋 Aufgabenpakete & Vorlagen"));
     const actions=this.el("div","actions");actions.append(this.button("← Zu den Aufgaben",()=>{this.resetTemplates();this.tab="tasks";this.render();},"btn secondary"),
       this.button("↻ Aktualisieren",()=>{this.templateDraft=null;this.templateApply=null;this.templateNotice="";this.templateCall("task_template_state");},"btn secondary"));card.append(actions);
     const error=this.el("div","notice template-error",this.templateError||"");error.style.display=this.templateError?"":"none";card.append(error);
@@ -1156,7 +1212,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
         for(const t of items){
           const tile=this.el("section","template-card");tile.append(this.el("h3",null,t.name),this.el("p","small",t.rows.length+" Aufgaben"));
           const detail=this.el("details");detail.append(this.el("summary",null,"Aufgaben anzeigen"));
-          for(const row of t.rows)detail.append(this.el("div","small",row.title+(row.offset?" · Tag +"+row.offset:"")+(row.points?" · "+row.points+" Sterne":"")));
+          for(const row of t.rows)detail.append(this.el("div","small",row.title+(row.checklist?.length?" · "+row.checklist.length+" Schritte":"")+(row.offset?" · Tag +"+row.offset:"")+(row.points?" · "+row.points+" Sterne":"")));
           tile.append(detail);
           const act=this.el("div","actions");act.append(this.button("Übernehmen",()=>this.startTemplateApply(t)),this.button("Kopieren",()=>this.startTemplateEdit(t,true),"btn secondary"));
           if(!builtin)act.append(this.button("Bearbeiten",()=>this.startTemplateEdit(t),"btn secondary"),
@@ -1358,6 +1414,204 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     panel.append(this.el("p","small","Wiederholende Familienaufgaben werden nur mit bereits angelegter Fälligkeit angezeigt. Haustierpläne werden für die Woche berechnet. Bei vielen Einträgen die Tagesliste wählen. Im Druckdialog kannst du als PDF speichern."));
     const preview=this.el("div","fh-print-preview");const style=this.el("style");style.textContent=this.printStyle(this.printFormat);preview.append(style);
     this.appendPrintContent(document,preview,model,this.printFormat);panel.append(preview);page.append(panel);
+  }
+
+  resetFamilyGoals(){
+    this.goalsEpoch=(this.goalsEpoch||0)+1;this.goalsView=null;this.goalsDraft=null;this.goalsBusy=false;this.goalsError="";this.goalsArchive=false;
+  }
+  openFamilyGoals(){
+    this.resetFamilyGoals();this.tab="goals";this.render();this.familyGoalCall("family_goals_state");
+  }
+  async familyGoalCall(type,payload={}){
+    if(this.goalsBusy||!this._hass)return;
+    const token=this.goalsEpoch,role=this.data._role,mid=this.data._member_id,uid=this._hass.user?.id;
+    this.goalsBusy=true;this.render();
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.goalsEpoch||this.tab!=="goals"||role!==this.data._role||mid!==this.data._member_id||uid!==this._hass.user?.id)return;
+      this.goalsView=data;this.goalsDraft=null;this.goalsError="";this.data.family_goals_enabled=data.enabled;
+    }catch(e){if(token===this.goalsEpoch&&this.tab==="goals"){if(e.code==="unauthorized"){this.goalsView=null;this.goalsDraft=null;}this.goalsError=e.message||String(e);}}
+    finally{if(token===this.goalsEpoch&&this.tab==="goals"){this.goalsBusy=false;this.render();}}
+  }
+  familyGoalAction(p){return this.familyGoalCall("family_goal_action",p);}
+  startFamilyGoal(goal=null){
+    const today=this.goalsView.today,end=this.isoDate(this.addDays(new Date(today+"T12:00:00"),6));
+    this.goalsDraft={id:goal?.id||"",revision:goal?.revision||0,client_id:this.templateNonce(),title:goal?.title||"",reward:goal?.reward||"",metric:goal?.metric||"both",target:goal?.target||30,start:goal?.start||today,end:goal?.end||end};
+    this.goalsError="";this.render();
+  }
+  renderFamilyGoalForm(card){
+    const d=this.goalsDraft,form=this.el("form","formgrid");
+    form.append(this.el("h3","full",d.id?"Familienziel bearbeiten":"Neues Familienziel"));
+    const title=this.templateBindField("Name des Ziels","text",d.title,v=>d.title=v,null,100);title.input.required=true;
+    const reward=this.templateBindField("Gemeinsame Belohnung","text",d.reward,v=>d.reward=v,null,120);reward.input.required=true;
+    const metric=this.petSelect("Was wird gezählt?",[["both","Aufgaben & Routine-Schritte"],["tasks","Erledigte Aufgaben"],["routines","Routine-Schritte"]],d.metric);metric.input.addEventListener("change",()=>d.metric=metric.input.value);
+    const target=this.templateBindField("Anzahl","number",d.target,v=>d.target=v,1,5000);target.input.required=true;
+    const start=this.templateBindField("Von","date",d.start,v=>d.start=v);start.input.required=true;
+    const end=this.templateBindField("Bis einschließlich","date",d.end,v=>d.end=v);end.input.required=true;
+    form.append(title.field,reward.field,metric.field,target.field,start.field,end.field);
+    const actions=this.el("div","actions full"),save=this.el("button","btn","Ziel speichern");save.type="submit";
+    actions.append(save,this.button("Abbrechen",()=>{this.goalsDraft=null;this.goalsError="";this.render();},"btn secondary"));form.append(actions);
+    form.addEventListener("submit",e=>{e.preventDefault();this.familyGoalAction({action:"save",goal_id:d.id,revision:d.revision,client_id:d.client_id,title:d.title,reward:d.reward,metric:d.metric,target:d.target,start:d.start,end:d.end});});
+    card.append(form);
+  }
+  renderFamilyGoals(page){
+    const card=this.el("section","panel");card.append(this.cardTitle("🏆 Gemeinsame Familienziele"));
+    const actions=this.el("div","actions");actions.append(this.button("← Weitere Funktionen",()=>{this.resetFamilyGoals();this.tab="more";this.render();},"btn secondary"),this.button("↻ Aktualisieren",()=>{if(!this.goalsDraft||confirm("Ungespeicherte Änderungen verwerfen?"))this.familyGoalCall("family_goals_state");},"btn secondary"));card.append(actions);
+    if(this.goalsError)card.append(this.el("div","notice",this.goalsError));
+    if(this.goalsBusy){card.append(this.el("p","small","Wird geladen oder gespeichert …"));page.append(card);return;}
+    const d=this.goalsView;if(!d){card.append(this.el("p","small",this.goalsError?"Bitte Berechtigung und Verbindung prüfen.":"Familienziele werden geladen …"));page.append(card);return;}
+    if(d.manager)card.append(this.button(d.enabled?"Familienziele deaktivieren":"Familienziele aktivieren",()=>this.familyGoalAction({action:"settings",enabled:!d.enabled}),"btn secondary"));
+    if(!d.enabled){page.append(card);return;}
+    if(this.goalsDraft){this.renderFamilyGoalForm(card);page.append(card);return;}
+    const controls=this.el("div","actions");
+    if(d.manager)controls.append(this.button("+ Neues Ziel",()=>this.startFamilyGoal()),this.button(this.goalsArchive?"Aktive Ziele":"Archiv anzeigen",()=>{this.goalsArchive=!this.goalsArchive;this.render();},"btn secondary"));
+    card.append(controls);card.append(this.el("p","small","Alle helfen mit. Nur die gemeinsamen Erfolge werden gezählt, ohne Rangliste oder Abzug von Sternen."));
+    const grid=this.el("div","template-grid");
+    for(const g of d.goals.filter(g=>!!g.archived===!!this.goalsArchive)){
+      const tile=this.el("section","template-card");tile.append(this.el("h3",null,g.title),this.el("p","small",this.dateLabel(g.start)+" – "+this.dateLabel(g.end)));
+      const status=g.claimed_at?"🎉 Belohnung eingelöst":g.expired?"Einlösefrist abgelaufen":g.upcoming?"Beginnt bald":g.count>=g.target?"🎉 Ziel erreicht!":"Gemeinsam unterwegs";
+      tile.append(this.el("strong",null,status));
+      if(g.count!==null){
+        const progress=this.el("progress");progress.max=g.target;progress.value=Math.min(g.target,g.count);progress.style.width="100%";progress.setAttribute("aria-label","Gemeinsamer Fortschritt");
+        tile.append(progress,this.el("p","small",g.count+" / "+g.target+" "+({tasks:"Aufgaben",routines:"Routine-Schritte",both:"Erfolge"}[g.metric])));
+      }
+      tile.append(this.el("p",null,"🎁 "+g.reward));
+      if(d.manager){
+        const buttons=this.el("div","actions");
+        if(g.can_claim)buttons.append(this.button("Belohnung einlösen",()=>{if(confirm("Gemeinsame Belohnung bestätigen?"))this.familyGoalAction({action:"claim",goal_id:g.id,revision:g.revision});}));
+        if(!g.claimed_at&&!g.archived&&!g.expired&&g.end>=d.today)buttons.append(this.button("Bearbeiten",()=>this.startFamilyGoal(g),"btn secondary"));
+        buttons.append(this.button(g.archived?"Reaktivieren":"Archivieren",()=>this.familyGoalAction({action:"archive",goal_id:g.id,revision:g.revision,enabled:g.archived}),"btn secondary"));tile.append(buttons);
+      }
+      grid.append(tile);
+    }
+    if(!grid.children.length)grid.append(this.el("p","small","Noch keine Ziele in dieser Ansicht."));
+    card.append(grid);if(d.manager)card.append(this.el("p","small","Ziele laufen bis zu 90 Tage. Belohnung bis 30 Tage nach dem Enddatum einlösbar. Die bisherige Wochen-Challenge bleibt separat erhalten."));
+    page.append(card);
+  }
+
+  resetGifts() {
+    this.giftEpoch=(this.giftEpoch||0)+1;this.giftView=null;this.giftDraft=null;this.giftBusy=false;this.giftError="";this.giftArchive=false;
+  }
+  openGifts() {
+    this.resetGifts();this.tab="gifts";this.render();this.giftCall("gift_state");
+  }
+  async giftCall(type,payload={}) {
+    if(this.giftBusy||!this._hass||!["admin","parent"].includes(this.data._role))return;
+    const token=this.giftEpoch,uid=this._hass.user?.id;this.giftBusy=true;this.render();
+    try{
+      const data=await this._hass.callWS({type:"bamlabs_family_hub/"+type,...payload});
+      if(token!==this.giftEpoch||this.tab!=="gifts"||uid!==this._hass.user?.id||!["admin","parent"].includes(this.data._role))return;
+      this.giftView=data;this.giftDraft=null;this.giftError="";this.data.gift_enabled=data.enabled;
+    }catch(e){
+      if(token!==this.giftEpoch||this.tab!=="gifts")return;
+      if(e.code==="unauthorized"){this.giftView=null;this.giftDraft=null;}
+      this.giftError=e.message||String(e);
+    }finally{if(token===this.giftEpoch&&this.tab==="gifts"){this.giftBusy=false;this.render();}}
+  }
+  giftAction(payload){return this.giftCall("gift_action",payload);}
+  giftStatus(){return [["idea","💡 Idee"],["planned","📝 Geplant"],["bought","🛍️ Gekauft"],["wrapped","🎀 Verpackt"],["given","🎁 Verschenkt"]];}
+  giftTotals(p) {
+    const items=p.items||[],known=items.filter(i=>i.cents!==null&&i.cents!==undefined);
+    const spent=known.filter(i=>["bought","wrapped","given"].includes(i.status)).reduce((n,i)=>n+i.cents,0);
+    const estimate=known.reduce((n,i)=>n+i.cents,0);
+    return {spent,estimate,unknown:items.length-known.length,completed:items.filter(i=>["bought","wrapped","given"].includes(i.status)).length};
+  }
+  giftEuro(value){return value===null||value===undefined?"":(value/100).toFixed(2).replace(".",",");}
+  giftAmount(value){return String(value).trim()===""?null:this.moneyParse(value,true);}
+  giftNewItem(){return {title:"",amount:"",status:"idea",note:""};}
+  giftStart(p=null,member=null) {
+    const today=this.giftView.today;
+    const next=member?this.birthdayDays(member,new Date(today+"T12:00:00")):null;
+    this.giftDraft={id:p?.id||"",revision:p?.revision||0,client_id:this.templateNonce(),recipient_id:p?.recipient_id||member?.id||"",
+      occasion:p?.occasion||(member?"Geburtstag":""),due:p?.due||(next?this.isoDate(next.date):today),budget:this.giftEuro(p?.budget),
+      items:p?p.items.map(i=>({...i,amount:this.giftEuro(i.cents)})):[this.giftNewItem()]};
+    this.giftError="";this.render();
+  }
+  giftPayload(d) {
+    return {action:"save",plan_id:d.id,revision:d.revision,client_id:d.client_id,recipient_id:d.recipient_id,occasion:d.occasion,due:d.due,
+      budget:this.giftAmount(d.budget),items:d.items.map(i=>({title:i.title,cents:this.giftAmount(i.amount),status:i.status,note:i.note}))};
+  }
+  renderGiftEdit(card) {
+    const d=this.giftDraft,form=this.el("form","formgrid");
+    form.append(this.el("h3","full",d.id?"Plan bearbeiten":"Neue Geschenkplanung"));
+    const options=[["","Bitte auswählen"],...this.giftView.people.map(p=>[p.id,p.name])];
+    if(d.recipient_id&&!options.some(o=>o[0]===d.recipient_id))options.push([d.recipient_id,"Ehemaliges Familienmitglied"]);
+    const person=this.petSelect("Für wen?",options,d.recipient_id);person.input.required=true;
+    const occasion=this.templateBindField("Anlass, z. B. Geburtstag","text",d.occasion,v=>d.occasion=v,null,100);occasion.input.required=true;
+    const date=this.templateBindField("Datum","date",d.due,v=>d.due=v);date.input.required=true;
+    person.input.addEventListener("change",()=>{d.recipient_id=person.input.value;
+      if(!d.id&&(!d.occasion||d.occasion==="Geburtstag")){
+        const member=this.giftView.people.find(p=>p.id===d.recipient_id);
+        const next=member&&this.birthdayDays(member,new Date(this.giftView.today+"T12:00:00"));
+        if(next){d.occasion="Geburtstag";occasion.input.value=d.occasion;d.due=this.isoDate(next.date);date.input.value=d.due;}
+      }});
+    const budget=this.templateBindField("Budget in € (optional)","text",d.budget,v=>d.budget=v);budget.input.inputMode="decimal";
+    form.append(person.field,occasion.field,date.field,budget.field);
+    const list=this.el("div","full");
+    for(const [index,item] of d.items.entries()){
+      const section=this.el("section","template-row");const grid=this.el("div","formgrid");
+      const title=this.templateBindField("Geschenkidee","text",item.title,v=>item.title=v,null,120);title.input.required=true;
+      const amount=this.templateBindField("Preis in € (optional)","text",item.amount,v=>item.amount=v);amount.input.inputMode="decimal";
+      const status=this.petSelect("Status",this.giftStatus(),item.status);status.input.addEventListener("change",()=>item.status=status.input.value);
+      const note=this.templateBindField("Notiz / Geschäft (optional)","text",item.note,v=>item.note=v,null,300);note.field.className="field full";
+      grid.append(title.field,amount.field,status.field,note.field);section.append(grid,this.button("Idee entfernen",()=>{d.items.splice(index,1);this.render();},"btn secondary danger"));list.append(section);
+    }
+    form.append(list);const actions=this.el("div","actions full");
+    if(d.items.length<40)actions.append(this.button("+ Geschenkidee",()=>{d.items.push(this.giftNewItem());this.render();},"btn secondary"));
+    const save=this.el("button","btn","Plan speichern");save.type="submit";save.disabled=this.giftBusy;
+    actions.append(save,this.button("Abbrechen",()=>{this.giftDraft=null;this.giftError="";this.render();},"btn secondary"));form.append(actions);
+    form.addEventListener("submit",e=>{e.preventDefault();try{this.giftAction(this.giftPayload(d));}catch(err){this.giftError=err.message;this.render();}});
+    card.append(form);
+  }
+  renderGiftPlan(card,p,d) {
+    const tile=this.el("section","template-card");const who=d.people.find(m=>m.id===p.recipient_id)?.name||"Ehemaliges Familienmitglied";
+    tile.append(this.el("h3",null,who+" · "+p.occasion),this.el("p","small",this.dateLabel(p.due)+(p.archived?" · Archiv":"")));
+    const t=this.giftTotals(p),stats=this.el("div","money-stats");
+    for(const [label,value] of [["Budget",p.budget==null?"Nicht festgelegt":this.moneyFormat(p.budget)],["Bekannte Preise",this.moneyFormat(t.estimate)],["Davon gekauft",this.moneyFormat(t.spent)],["Besorgt",t.completed+"/"+p.items.length]]){
+      const stat=this.el("div","money-stat");stat.append(this.el("span","small",label),this.el("strong",null,value));stats.append(stat);
+    }
+    tile.append(stats);
+    if(p.budget!=null){const remaining=p.budget-t.estimate;
+      tile.append(this.el("p",remaining<0?"tag-high":"small",(remaining<0?"Über geplantem Budget: ":"Vom geplanten Budget noch frei: ")+this.moneyFormat(Math.abs(remaining))+(t.unknown?" (nur bekannte Preise)":"")));}
+    if(t.unknown)tile.append(this.el("p","small",t.unknown+" Geschenkidee(n) ohne Preis."));
+    for(const item of p.items){
+      const row=this.el("div","item"),body=this.el("div","item-main");body.append(this.el("strong",null,item.title),this.el("p","small",this.giftStatus().find(s=>s[0]===item.status)?.[1]||item.status));
+      if(item.note)body.append(this.el("p","desc",item.note));row.append(body,this.el("strong",null,item.cents==null?"—":this.moneyFormat(item.cents)));tile.append(row);
+    }
+    const actions=this.el("div","actions");
+    actions.append(this.button("Bearbeiten",()=>this.giftStart(p),"btn secondary"),
+      this.button(p.archived?"Reaktivieren":"Archivieren",()=>this.giftAction({action:"archive",plan_id:p.id,revision:p.revision,enabled:p.archived}),"btn secondary"),
+      this.button("Löschen",()=>{if(confirm("Diesen privaten Geschenkplan wirklich löschen?"))this.giftAction({action:"delete",plan_id:p.id,revision:p.revision});},"btn secondary danger"));
+    tile.append(actions);card.append(tile);
+  }
+  renderGifts(page) {
+    const card=this.el("section","panel");card.append(this.cardTitle("🎁 Geburtstage & Geschenkplaner"));
+    const actions=this.el("div","actions");actions.append(this.button("← Weitere Funktionen",()=>{this.resetGifts();this.tab="more";this.render();},"btn secondary"),
+      this.button("↻ Aktualisieren",()=>{if(!this.giftDraft||confirm("Ungespeicherte Änderungen verwerfen?"))this.giftCall("gift_state");},"btn secondary"));card.append(actions);
+    if(this.giftError)card.append(this.el("div","notice",this.giftError));
+    if(!["admin","parent"].includes(this.data._role)){page.append(card);return;}
+    if(this.giftBusy){card.append(this.el("p","small","Wird geladen oder gespeichert …"));page.append(card);return;}
+    const d=this.giftView;
+    if(!d){card.append(this.el("p","small",this.giftError?"Bitte Berechtigung und Verbindung prüfen.":"Geschenkplaner wird geladen …"));page.append(card);return;}
+    card.append(this.el("p","small","Nur dein persönliches Eltern-/Admin-Konto sieht deine Geschenkpläne im Family Hub. Kein gemeinsames Konto nutzen. HA-Administratoren mit Zugriff auf Sicherungen können die gespeicherten Daten lesen."));
+    card.append(this.button(d.enabled?"Geschenkplaner deaktivieren":"Geschenkplaner aktivieren",()=>{if(!d.enabled||confirm("Für die Familie deaktivieren? Gespeicherte Pläne bleiben erhalten."))this.giftAction({action:"settings",enabled:!d.enabled});},"btn secondary"));
+    if(!d.enabled){page.append(card);return;}
+    if(this.giftDraft){this.renderGiftEdit(card);page.append(card);return;}
+    const birthdays=d.people.map(p=>({p,next:this.birthdayDays(p,new Date(d.today+"T12:00:00"))})).filter(x=>x.next).sort((a,b)=>a.next.days-b.next.days);
+    card.append(this.el("h3",null,"Kommende Geburtstage"));
+    const birthdayGrid=this.el("div","template-grid");
+    for(const {p,next} of birthdays){
+      const tile=this.el("section","template-card");tile.append(this.el("strong",null,p.name),this.el("p","small",this.dateLabel(this.isoDate(next.date))+" · "+(next.days===0?"Heute!":"Noch "+next.days+" Tage")),
+        this.button("Geschenke planen",()=>this.giftStart(null,p),"btn secondary"));birthdayGrid.append(tile);
+    }
+    if(!birthdays.length)birthdayGrid.append(this.el("p","small","Noch keine Geburtstage in den Familienprofilen hinterlegt."));
+    card.append(birthdayGrid);
+    const controls=this.el("div","actions");controls.append(this.button("+ Neue Planung",()=>this.giftStart()),this.button(this.giftArchive?"Aktive Pläne":"Archiv anzeigen",()=>{this.giftArchive=!this.giftArchive;this.render();},"btn secondary"));card.append(controls);
+    card.append(this.el("h3",null,this.giftArchive?"Archiv":"Meine privaten Geschenkpläne"));
+    const plans=d.plans.filter(p=>!!p.archived===!!this.giftArchive);
+    if(!plans.length)card.append(this.el("p","small","Noch keine "+(this.giftArchive?"archivierten":"aktiven")+" Pläne."));
+    for(const p of plans)this.renderGiftPlan(card,p,d);
+    page.append(card);
   }
 
   resetDocuments() {
@@ -1797,6 +2051,49 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       select.value=this.moneySelected||d.accounts[0].member_id;select.addEventListener("change",()=>{this.moneySelected=select.value;this.moneyRetry=null;this.moneyError="";this.render();});field.append(select);card.append(field);}
     const account=d.accounts.find(a=>a.member_id===this.moneySelected)||d.accounts[0];this.renderMoneyAccount(card,account,d.manager);page.append(card);
   }
+  chatToneKey(){return "bamlabs-chat-tone:"+String(this._hass?.user?.id||"")+":"+String(this.data.chat_member_id||"");}
+  chatToneEnabled(){try{return localStorage.getItem(this.chatToneKey())==="1";}catch(e){return false;}}
+  async unlockChatTone(){
+    if(!this.chatToneEnabled()||!this.data.chat_member_id)return false;
+    try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return false;
+      this.chatAudio??=new Audio();if(this.chatAudio.state==="suspended")await this.chatAudio.resume();return this.chatAudio.state==="running";
+    }catch(e){return false;}
+  }
+  async toggleChatTone(){
+    try{
+      const on=!this.chatToneEnabled();localStorage.setItem(this.chatToneKey(),on?"1":"0");
+      if(on){await this.unlockChatTone();this.playChatTone();}
+    }catch(e){}
+    this.render();
+  }
+  playChatTone(){
+    if(!this.chatToneEnabled()||this.chatAudio?.state!=="running")return;
+    try{const c=this.chatAudio,o=c.createOscillator(),g=c.createGain(),now=c.currentTime;
+      o.type="sine";o.frequency.value=740;g.gain.setValueAtTime(0.0001,now);g.gain.exponentialRampToValueAtTime(0.10,now+0.02);g.gain.exponentialRampToValueAtTime(0.0001,now+0.22);
+      o.connect(g);g.connect(c.destination);o.start(now);o.stop(now+0.24);
+    }catch(e){}
+  }
+  updateChatIndicators(){
+    const n=Math.max(0,Number(this.data.chat_unread)||0),bell=this.shadowRoot?.querySelector(".chat-bell");
+    if(bell){bell.textContent="🔔"+(n?" "+n:"");bell.setAttribute("aria-label",n+" ungelesene Chat-Nachrichten – Chat öffnen");}
+    const menu=this.shadowRoot?.querySelector(".chat-more-nav");
+    if(menu){const total=this.additionalModules().reduce((sum,m)=>sum+m.unread,0);menu.textContent="⋯ Mehr"+(total?" ("+total+")":"");}
+    const caption=this.shadowRoot?.querySelector(".chat-module-caption");if(caption)caption.textContent=n?n+" ungelesen":"Öffnen";
+  }
+  async refreshChatBadge(){
+    if(!this._hass||!this.data.chat_enabled||!this.data.chat_member_id||this.chatBadgePending)return;
+    const old=this.data,mid=old.chat_member_id,uid=this._hass.user?.id;this.chatBadgePending=true;
+    try{
+      const badge=await this._hass.callWS({type:"bamlabs_family_hub/chat_badge"});
+      if(this.data!==old||mid!==this.data.chat_member_id||uid!==this._hass.user?.id||badge.member_id!==mid)return;
+      const key=String(uid||"")+":"+mid,prev=this.chatBadgeSeen;
+      if(prev?.key===key&&badge.latest&&badge.latest!==prev.latest&&badge.unread>=prev.unread&&!badge.quiet&&!this.displayMode)this.playChatTone();
+      this.chatBadgeSeen={key,latest:badge.latest,unread:badge.unread};
+      this.data.chat_unread=badge.unread;this.updateChatIndicators();
+    }catch(e){
+      if(e.code==="unauthorized"&&this.data===old&&uid===this._hass.user?.id){this.resetChat();this.data.chat_member_id=null;this.data.chat_unread=0;this.chatBadgeSeen=null;this.render();}
+    }finally{this.chatBadgePending=false;}
+  }
   resetChat() {
     this.chatEpoch=(this.chatEpoch||0)+1;this.chatIndex=null;this.chatThread=null;this.chatMessages=[];
     this.chatMore=false;this.chatDraft="";this.chatRecipients=[];this.chatGroupName="";this.chatClientId="";
@@ -1912,6 +2209,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       if(this.chatError)card.append(this.el("div","notice",this.chatError));page.append(card);return;
     }
     if(this.chatError)card.append(this.el("div","notice",this.chatError));
+    card.append(this.button(this.chatToneEnabled()?"🔊 Chat-Ton: an":"🔇 Chat-Ton: aus",()=>this.toggleChatTone(),"btn secondary"),this.el("p","small","Optionaler Ton auf diesem Gerät. Handy-Push und Ruhezeiten über Einstellungen → Benachrichtigungszentrale."));
     const index=this.chatIndex;
     if(!index){card.append(this.el("div","small","Unterhaltungen werden geladen …"),this.button("Erneut laden",()=>this.refreshChat(),"btn secondary"));page.append(card);return;}
     const layout=this.el("div","chat-layout"),list=this.el("div","chat-list");
@@ -4015,6 +4313,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     panel.append(grid);panel.append(this.el("p","small","Die Wochenstatistik zählt erledigte Aufgaben erst seit v0.3.31. Bereits früher erledigte Aufgaben werden nicht rückwirkend geschätzt."));
     page.append(panel);
     this.renderChallengeBlock(page,true);
+    const goals=this.el("section","panel");goals.append(this.cardTitle("🏆 Weitere gemeinsame Familienziele"),this.button(this.data.family_goals_enabled?"Familienziele öffnen":"Familienziele einrichten",()=>this.openFamilyGoals()));page.append(goals);
   }
   renderChildMonth(page) {
     // Child data is server-filtered by member. Never fetch admin/external calendars here.
@@ -4112,6 +4411,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     card.append(this.el("p","small","Wir zählen Aufgaben und Routine-Schritte ab Version 0.3.31. Ältere erledigte Aufgaben können wir nicht rückwirkend datieren. Deine bisherigen Sterne bleiben erhalten."));
     page.append(card);
     this.renderChallengeBlock(page,false);
+    if(this.data.family_goals_enabled){const goals=this.el("section","panel");goals.append(this.button("🏆 Gemeinsame Familienziele",()=>this.openFamilyGoals()));page.append(goals);}
     if(this.data._pro_access?.kids_pro){
       this.renderProSavings(page,true);
       this.renderProBadges(page,true);
@@ -4239,11 +4539,12 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     page.append(title);
   }
   childTaskRow(task, today) {
-    const item=this.el("label",`item child-task ${task.done?"done":""}`);
+    const item=this.el(task.checklist?.length?"div":"label",`item child-task ${task.done?"done":""}`);
     const check=this.el("input","check");check.type="checkbox";check.checked=!!task.done;check.disabled=this.busy;
     check.setAttribute("aria-label",`${task.title} ${task.done?"wieder öffnen":"erledigen"}`);
-    check.addEventListener("change",()=>this.request("task_toggle",{task_id:task.id}));
-    const details=this.el("span","item-main");details.append(this.el("strong","item-title",`${task.icon||"✅"} ${task.title}`));
+    check.addEventListener("change",()=>this.setTaskMember(task.id,this.data._member_id||""));
+    if(task.checklist?.length){check.disabled=this.busy||!this.checklistReady(task,this.data._member_id);check.title="Erst alle Schritte abhaken";}
+    const details=this.el(task.checklist?.length?"div":"span","item-main");details.append(this.el("strong","item-title",`${task.icon||"✅"} ${task.title}`));
     if(task.learning_kind){details.append(this.el("div","small",this.learningLabel(task)));if(task.description)details.append(this.el("div","desc",task.description));}
     if(task.points > 0) details.append(this.el("div","small",`⭐ ${task.points} Punkte`));
     if(task.repeat && task.repeat!=="none") details.append(this.el("div","small","🔁 Wiederkehrende Aufgabe"));
@@ -4252,6 +4553,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
       if(!task.done && task.due<today) due.classList.add("tag-high");
       details.append(due);
     }
+    if(task.checklist?.length)details.append(this.renderTaskChecklist(task,true));
     item.append(check,details);
     return item;
   }
@@ -4594,9 +4896,11 @@ class BamLabsFamilyHubPanel extends HTMLElement {
             e.preventDefault();e.stopImmediatePropagation();alert("Bitte mindestens zwei Personen und eine Wiederholung wählen.");}
         });
       }
+      const checklist=this.checklistEditor(this.editTask.checklist);
+      if(this.editTask.done||this.editTask.done_members?.length||this.editTask.next_task_id||Object.values(this.editTask.checklist_progress||{}).some(v=>v.length)){checklist.input.readOnly=true;checklist.field.append(this.el("span","small","Begonnene oder erledigte Aufgaben behalten ihre Checkliste."));}
       const bottom=this.el("div","full");const save=this.el("button","btn","Aufgabe speichern");save.type="submit";bottom.append(save);
-      f.append(title,iconField,due,priority,recurring,earned,desc,assigned,householdFields,bottom);
-      f.addEventListener("submit",e=>{e.preventDefault();this.request("task_save",{task_id:this.editTask.id||"",title:title.querySelector("input").value,description:ta.value,due:due.querySelector("input").value,priority:select.value,repeat:repeat.value,points:Number(earned.querySelector("input").value),icon:iconField.querySelector("select").value,assignees:checks.filter(c=>c.checked).map(c=>c.value),...householdPayload()});});
+      f.append(title,iconField,due,priority,recurring,earned,desc,checklist.field,assigned,householdFields,bottom);
+      f.addEventListener("submit",e=>{e.preventDefault();this.request("task_save",{task_id:this.editTask.id||"",title:title.querySelector("input").value,description:ta.value,due:due.querySelector("input").value,priority:select.value,repeat:repeat.value,points:Number(earned.querySelector("input").value),icon:iconField.querySelector("select").value,assignees:checks.filter(c=>c.checked).map(c=>c.value),checklist:checklist.read(),...householdPayload()});});
       card.append(f);
     }
     const filter=this.el("label","field");filter.append(this.el("span","field-title","Aufgaben anzeigen für"));
@@ -4617,7 +4921,7 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     const fullyDone=this.completedForAll(t);
     const r=this.el("div",`item ${fullyDone?"done":""}`);
     if((t.assignees||[]).length<=1){
-      const ch=this.el("input","check");ch.type="checkbox";ch.checked=fullyDone;ch.title="Erledigt ändern";ch.disabled=this.busy;
+      const ch=this.el("input","check");ch.type="checkbox";ch.checked=fullyDone;ch.title="Erledigt ändern";ch.disabled=this.busy||!this.checklistReady(t,t.assignees?.[0]||"");
       ch.addEventListener("change",()=>this.setTaskMember(t.id,t.assignees?.[0]||""));r.append(ch);
     }
     const main=this.el("div","item-main");main.append(this.el("div","item-title",`${t.icon||"✅"} ${t.title}`));
@@ -4632,11 +4936,12 @@ class BamLabsFamilyHubPanel extends HTMLElement {
     if(t.completed_repeat)tags.append(this.el("span","chip","🔁 Wiederholung erstellt"));
     t.assignees.forEach(id=>{const member=this.data.members.find(m=>m.id===id);if(member){const chip=this.el("span","chip",member.name);chip.style.borderLeft=`4px solid ${member.color}`;tags.append(chip);}});
     main.append(tags);
+    if(t.checklist?.length)main.append(this.renderTaskChecklist(t));
     if(t.assignees?.length>1){
       const statuses=this.el("div","member-badges");statuses.style.marginTop="12px";
       for(const mid of t.assignees){
         const label=this.el("label","person-choice");
-        const cb=this.el("input","check");cb.type="checkbox";cb.checked=this.completedFor(t,mid);cb.disabled=this.busy;
+        const cb=this.el("input","check");cb.type="checkbox";cb.checked=this.completedFor(t,mid);cb.disabled=this.busy||!this.checklistReady(t,mid);
         cb.addEventListener("change",()=>this.setTaskMember(t.id,mid));
         label.append(cb,this.el("span",null,`${this.memberName(mid)} · ${cb.checked?"geschafft":"offen"}`));statuses.append(label);
       }

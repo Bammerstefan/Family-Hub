@@ -1,1 +1,1 @@
-Frontend, Backend und panel.js Cache-Key: 1.21.1
+Frontend, Backend und panel.js Cache-Key: 1.24.0

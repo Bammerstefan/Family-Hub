@@ -300,7 +300,7 @@ assert.equal(page.children[0].className,'family-overview');
 assert.equal(page.children[1].className,'hero-grid');
 assert(!page.children.some(c=>c.className?.includes('board-panel')||c.className?.includes('cockpit-panel')));
 const modules=p.additionalModules();
-assert.equal(modules.length,8);assert.equal(modules.reduce((n,m)=>n+m.unread,0),3);
+assert.equal(modules.length,10);assert.equal(modules.reduce((n,m)=>n+m.unread,0),3);
 page=new Node('main');p.renderMore(page);assert.equal(page.children.length,1);
 assert(page.children[0].children.some(c=>c.className==='module-menu-grid'));
 modules.find(x=>x.id==='board').action();assert.equal(p.tab,'board');
@@ -316,3 +316,61 @@ p.data={...p.data,_tablet_mode:false,chat_member_id:'b',money_member_id:'b'};
 const personalModules=p.additionalModules().map(x=>x.id);
 assert(personalModules.includes('chat')&&personalModules.includes('money')&&personalModules.includes('documents'));
 console.log('Compact home: overview first, optional cockpit last, grouped modules, unread count and role-aware access passed.');
+
+// Checklist progress remains personal, completion requires every step.
+const checklistTask={id:'checklist',title:'Schultasche',assignees:['a','b'],done:false,done_members:[],checklist:['Hefte','Jause'],checklist_progress:{a:[0,1],b:[0]}};
+p.data={...parentData,_role:'child',_member_id:'b',tasks:[checklistTask]};
+assert.equal(p.checklistReady(checklistTask,'a'),true);assert.equal(p.checklistReady(checklistTask,'b'),false);
+let childRow=p.childTaskRow(checklistTask,today);assert.equal(childRow.children[0].disabled,true);
+let checkBox=p.renderTaskChecklist(checklistTask,true);
+assert.equal(checkBox.children[0].textContent,'📋 1/2 Schritte');assert.equal(checkBox.children.length,2);
+let checkPayload;
+p.request=async(type,payload)=>{checkPayload={type,...payload};};
+const stepInput=checkBox.children[1].children[1].children[0];
+stepInput.checked=true;stepInput.listeners.change();
+assert.equal(checkPayload.type,'task_checklist_set');assert.equal(checkPayload.member_id,'b');assert.equal(checkPayload.index,1);assert.equal(checkPayload.step,'Jause');
+const ed=p.checklistEditor(['A','B']);ed.input.value=' A\n\n B ';assert.equal(ed.read().join('|'),'A|B');
+p.data={...parentData,_role:'admin',tasks:[checklistTask]};checkBox=p.renderTaskChecklist(checklistTask);
+assert.equal(checkBox.children[0].textContent,'📋 3/4 Schritte');assert.equal(checkBox.children.length,3);
+console.log('Checklist: scoped steps, progress, completion gate and request payload passed.');
+
+// Personal gift plans: cost totals, dates, form payload and private navigation.
+const giftPlan={id:'gift',revision:1,recipient_id:'b',occasion:'Geburtstag',due:'2026-12-28',budget:5000,archived:false,
+ items:[{title:'Buch',cents:1250,status:'bought',note:''},{title:'Spiel',cents:2000,status:'idea',note:''},{title:'Überraschung',cents:null,status:'planned',note:''}]};
+const giftData={enabled:true,today:'2026-12-28',people:members,plans:[giftPlan]};
+p.data={...parentData,_role:'admin',gift_enabled:true};p.resetGifts();p.tab='gifts';p.giftView=giftData;
+const totals=p.giftTotals(giftPlan);assert.equal(totals.spent,1250);assert.equal(totals.estimate,3250);assert.equal(totals.unknown,1);
+page=new Node('main');p.renderGifts(page);assert.equal(page.children.length,1);
+p.giftStart(null,members[1]);assert.equal(p.giftDraft.due,'2026-12-28');assert.equal(p.giftDraft.occasion,'Geburtstag');
+p.giftDraft.items[0].title='Buch';p.giftDraft.items[0].amount='12,50';p.giftDraft.budget='25';
+const payload=p.giftPayload(p.giftDraft);assert.equal(payload.items[0].cents,1250);assert.equal(payload.budget,2500);
+page=new Node('main');p.renderGifts(page);assert.equal(page.children.length,1);
+p.giftStart(giftPlan);p.giftDraft.items[0].title='changed';assert.equal(giftPlan.items[0].title,'Buch');
+assert.equal(p.giftPayload(p.giftDraft).revision,1);
+let giftRequest;
+p._hass={user:{id:'admin'},callWS:async data=>{giftRequest=data;return giftData;}};
+await p.giftAction(payload);assert.equal(giftRequest.type,'bamlabs_family_hub/gift_action');assert.equal(p.giftDraft,null);
+p.data={...parentData,_role:'child',_member_id:'b',gift_enabled:true};assert(!p.additionalModules().some(m=>m.id==='gifts'));
+p.data={...parentData,_role:'admin',gift_enabled:true};p.tab='gifts';p.giftView=giftData;
+let resolveGift;p._hass={user:{id:'admin'},callWS:()=>new Promise(resolve=>{resolveGift=resolve;})};
+const pendingGift=p.giftCall('gift_state');p.resetGifts();p.tab='more';resolveGift(giftData);await pendingGift;assert.equal(p.giftView,null);
+console.log('Gift planner: budget, personal plans, birthday date, form, role-aware menu, stale response rejected.');
+
+// Lightweight chat badge preserves form state and respects quiet hours.
+p.data={...parentData,_role:'admin',chat_enabled:true,chat_member_id:'a',chat_unread:0};p.chatBadgeSeen=null;
+let badge={member_id:'a',unread:1,latest:'t:1',quiet:false},tones=0;
+p.playChatTone=()=>tones++;p._hass={user:{id:'admin'},callWS:async()=>badge};
+await p.refreshChatBadge();assert.equal(p.data.chat_unread,1);assert.equal(tones,0);
+badge={...badge,unread:2,latest:'t:2'};await p.refreshChatBadge();assert.equal(tones,1);
+badge={...badge,unread:3,latest:'t:3',quiet:true};await p.refreshChatBadge();assert.equal(tones,1);
+badge={...badge,unread:2,latest:'t:2',quiet:false};await p.refreshChatBadge();assert.equal(tones,1);
+let goal={id:'g',title:'Gemeinsam',reward:'Spieleabend',metric:'both',target:5,count:3,start:today,end:today,revision:1,can_claim:false};
+const goalData={manager:true,enabled:true,today,goals:[goal]};
+p.data={...parentData,_role:'admin',family_goals_enabled:true};p.resetFamilyGoals();p.tab='goals';p.goalsView=goalData;
+page=new Node('main');p.renderFamilyGoals(page);assert.equal(page.children.length,1);
+p.startFamilyGoal();assert.equal(p.goalsDraft.start,today);assert.equal(p.goalsDraft.target,30);
+page=new Node('main');p.renderFamilyGoals(page);assert.equal(page.children.length,1);
+p.data={...parentData,_role:'child',_member_id:'b',family_goals_enabled:true};assert(p.additionalModules().some(m=>m.id==='goals'));
+p.resetFamilyGoals();p.tab='goals';p.goalsView={...goalData,manager:false};
+page=new Node('main');p.renderFamilyGoals(page);assert.equal(page.children.length,1);
+console.log('Chat badge quiet/counter and family goal view/draft/child menu passed.');

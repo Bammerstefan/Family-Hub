@@ -1,4 +1,38 @@
-# Aktuell: BamLabs Family Hub 1.21.1 – kompakte Startseite
+# Aktuell: BamLabs Family Hub 1.24.0 – Chat-Upgrade & gemeinsame Familienziele
+
+## Chat
+- Neue Chat-Nachrichten stoßen unmittelbar nach dem Speichern einen Handy-Push-Prüflauf an. Der bisherige Fünf-Minuten-Takt bleibt als Rückfallebene für Ruhezeiten, Fehler und noch nicht gesendete Hinweise. Eine sofortige Zustellung hängt von Home Assistant, App und Handy ab.
+- Die Glocke oben rechts ist bei aktiviertem Chat mit berechtigtem persönlichem Profil sichtbar und öffnet direkt den Familienchat. Anzahl ungelesener Chatnachrichten wird bei sichtbarem Family Hub etwa alle fünf Sekunden per kleiner Statusabfrage aktualisiert, ohne Formulare neu aufzubauen.
+- **Chat → Chat-Ton**: Optionaler kurzer Signalton auf dem gerade verwendeten Browser/Gerät, standardmäßig aus. Nach einem Neuladen ist aufgrund von Browser-Autoplay-Regeln ggf. erst ein Klick nötig. Kein Hintergrundton bei geschlossenem Family Hub oder während Ruhezeiten. Handy-Push-Ton richtet sich nach den Benachrichtigungseinstellungen des Handys.
+- Für Handy-Push weiterhin unter Einstellungen → Erinnerungen aufs Handy das Gerät zuordnen und unter Benachrichtigungszentrale → Familienchat individuell aktivieren.
+- Push-Hinweise bleiben allgemein, ohne Absender oder privaten Nachrichtentext. Persönliche Konten und Kinderfreigaben bleiben unverändert; gemeinsame Tablet-Profile erhalten keinen privaten Chat.
+
+## Gemeinsame Familienziele
+- Optionales Modul unter **Mehr → Familienziele**, außerdem in der Familienstatistik; freigegebene Kinder sehen gemeinsame Fortschritte unter Erfolge bzw. Mehr. Keine weiteren Startseiten-Karten.
+- Mehrere gemeinsame Ziele mit Namen, Start- und Enddatum (1–90 Tage), Zielanzahl (1–5000), erledigten Aufgaben, Routine-Schritten oder beidem und frei wählbarer Belohnung (z. B. gemeinsamer Ausflug).
+- Fortschritt wird aus vorhandenen Abschluss- und Routineprotokollen berechnet; jeder erfasste Erfolg zählt nur einmal je Ziel. Ziele können überlappen; ein Erfolg kann zu mehreren Zielen beitragen. Keine persönliche Rangliste und keine Abbuchung von Sternen.
+- Nur Eltern mit persönlichem Konto bzw. Administratoren erstellen, archivieren oder bestätigen eine erreichte Belohnung. Einlösbar bis 30 Tage nach dem Zielende; die Bestätigung friert den erreichten Stand ein. Archivierung und Deaktivierung löschen keine Daten. Routineprotokolle bleiben künftig bis 180 Tage erhalten, damit Ziele mit Einlösefrist vollständig auswertbar sind. Bereits vergangene nicht aufgezeichnete Erfolge werden nicht rekonstruiert.
+- Bestehende Wochen-Challenge, Belohnungen, Chats, gespeicherte Aufgaben und Einstellungen bleiben bestehen. Keine Datenmigration oder Löschung.
+
+# BamLabs Family Hub 1.23.0 – Geburtstage & Geschenkplaner
+
+- Öffnen über **Mehr → Geburtstage & Geschenke** oder den Geburtstagsbereich unter Familie. Optional aktivieren; keine neuen Karten auf der Startseite.
+- Geburtstagsübersicht mit Countdown, vorausgefülltem Datum (Schaltjahr: 28. Februar wie bisher) und direkter neuer Geschenkplanung.
+- Plane Geschenke für Familienmitglieder und andere Anlässe wie Weihnachten oder Feiertage. Optionales Budget und Preise in Euro, Status Idee/Geplant/Gekauft/Verpackt/Verschenkt, Notizen, Summe bekannter Preise, gekaufte Ausgaben und Budgetabweichung. Fehlende Preise werden ausdrücklich ausgewiesen. Kein Zugriff auf Bankkonten, keine Buchhaltung.
+- Persönliche Pläne werden serverseitig getrennt nach Home-Assistant-Konto gespeichert. Persönliche Eltern-/Administratorkonten dürfen nur ihre eigenen Pläne lesen und ändern. Kein gemeinsamer Tablet-Login, keine Kinderkonten, keine Ausgabe der Pläne in der allgemeinen Zustands-API oder auf der Startseite. **Nicht verschlüsselt:** HA-Administratoren mit Zugriff auf Speicher oder Sicherungen können Pläne lesen; kein gemeinsames Administratorkonto verwenden.
+- Pläne können bearbeitet, archiviert, reaktiviert und gelöscht werden. Deaktivieren blendet den Planer für alle aus, löscht aber keine Pläne. Vorhandene Geburtstagserinnerungen bleiben unverändert; keine zusätzlichen Geschenk-Push-Nachrichten.
+- Vorhandene Aufgaben, Personen, Nachrichten, Termine und Einstellungen bleiben im bisherigen Speicher. Keine Migration oder Datenlöschung bei Installation.
+
+# BamLabs Family Hub 1.22.0 – Checklisten und Aufgabenpakete
+
+- **Aufgaben → Neue Aufgabe / Bearbeiten → Checkliste (optional):** bis zu 30 Schritte, einer pro Zeile. In der Aufgabenkarte die Checkliste mit der Fortschrittsanzeige öffnen und einzelne Schritte abhaken. Danach die Gesamtaufgabe erledigen; erst dann werden die eingestellten Sterne vergeben.
+- Bei mehreren Personen hat jede ihren eigenen Fortschritt; Kinder können nur ihre eigenen Schritte ändern.
+- **Mehr → Aufgaben-Vorlagen:** Checklisten in wiederverwendbaren Aufgabenpaketen speichern. Neue Beispielvorlage „Schule & Abendroutine“. Bei der Übernahme Datum und Personen auswählen. Bestehende eigene Vorlagen bleiben unverändert.
+- Tägliche, wöchentliche und monatliche Wiederholung (auch zweiwöchentlich und jährlich): nach Abschluss aller Zuständigen wird die nächste fällige Aufgabe mit leeren Häkchen angelegt. Überfällige Aufgaben bleiben offen; es entstehen keine automatischen Nachhol-Listen.
+- Begonnene oder erledigte Checklisten lassen sich nicht strukturell ändern; bei Bedarf neue Aufgabe anlegen. Erledigte Aufgaben können über den vorhandenen Wiederöffnen-Mechanismus korrigiert werden, sofern die nächste Wiederholung noch nicht begonnen wurde.
+- Startseite bleibt kompakt; neue Schritte sind einklappbar. Keine automatische Löschung oder Migration vorhandener Aufgaben, Nachrichten, Termine oder Vorlagen. Speicherordner in Home Assistant beibehalten.
+
+# BamLabs Family Hub 1.21.1 – kompakte Startseite
 
 - Die Tagesübersicht und offenen Aufgaben stehen wieder direkt oben.
 - Pinnbrett, Nachrichten, Taschengeld, Haustiere, Dokumente, Wochenrückblick, Aufgabenvorlagen und Cockpit sind über **Mehr** erreichbar. Nur berechtigte Profile sehen die jeweiligen Funktionen.

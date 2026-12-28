@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 path=Path(__file__).resolve().parents[1]/'custom_components/bamlabs_family_hub/__init__.py'
 source=ast.parse(path.read_text())
-names={'_review_settings','_review_identity','_review_day','_review_summary','_review_view','_challenge_progress','ws_weekly_review','ws_weekly_review_settings_save','_template_presets','_template_manager','_template_int','_template_rows','_template_view','ws_task_template_state','ws_task_template_action','_print_week_data','ws_print_week','_document_identity','_document_people','_document_due','_document_view','_document_field','_document_reminder_allowed','ws_document_state','ws_document_action','_send_document_notifications','_pet_identity','_pet_occurrence','_pet_view','_pet_photo','ws_pet_state','ws_pet_action','_send_pet_notifications','_money_children','_money_child','_money_meta','_money_empty','_money_totals','_money_amount','_money_next_due','_money_skip_past','_money_book','_money_view','ws_money_state','ws_money_settings_save','ws_money_action','_money_run_due','_chat_eligible','_chat_identity','_chat_unread','_chat_meta','_chat_thread_summary','_chat_index','_chat_find','ws_chat_settings_save','ws_chat_state','ws_chat_messages','ws_chat_send','ws_chat_read','_send_chat_notifications','_board_reader','_board_active','_board_view','ws_board_settings_save','ws_board_reader_save','ws_board_post_save','ws_board_read','ws_board_post_delete','_send_board_notifications','_notify_category','_notify_in_quiet','_event_time','_work_for_date','_list_visible_to_member','ws_list_item_toggle','ws_vacation_settings_save','ws_vacation_checklist_create','ws_event_save','ws_event_delete','_text','_optional_date','_learning_fields','ws_learning_settings_save','ws_learning_self_add','_owner','_parent_member','_family_manager','_prune_parent_access','_child_member','_visible_state','_cockpit_settings','ws_cockpit_settings_save',
+names={'_chat_push_pass','ws_chat_badge','_family_goal_count','_family_goal_view','ws_family_goals_state','ws_family_goal_action','_gift_owner','_gift_cents','_gift_items','_gift_view','ws_gift_state','ws_gift_action','_checklist_steps','_checklist_checked','_checklist_started','ws_task_checklist_set','_review_settings','_review_identity','_review_day','_review_summary','_review_view','_challenge_progress','ws_weekly_review','ws_weekly_review_settings_save','_template_presets','_template_manager','_template_int','_template_rows','_template_view','ws_task_template_state','ws_task_template_action','_print_week_data','ws_print_week','_document_identity','_document_people','_document_due','_document_view','_document_field','_document_reminder_allowed','ws_document_state','ws_document_action','_send_document_notifications','_pet_identity','_pet_occurrence','_pet_view','_pet_photo','ws_pet_state','ws_pet_action','_send_pet_notifications','_money_children','_money_child','_money_meta','_money_empty','_money_totals','_money_amount','_money_next_due','_money_skip_past','_money_book','_money_view','ws_money_state','ws_money_settings_save','ws_money_action','_money_run_due','_chat_eligible','_chat_identity','_chat_unread','_chat_meta','_chat_thread_summary','_chat_index','_chat_find','ws_chat_settings_save','ws_chat_state','ws_chat_messages','ws_chat_send','ws_chat_read','_send_chat_notifications','_board_reader','_board_active','_board_view','ws_board_settings_save','ws_board_reader_save','ws_board_post_save','ws_board_read','ws_board_post_delete','_send_board_notifications','_notify_category','_notify_in_quiet','_event_time','_work_for_date','_list_visible_to_member','ws_list_item_toggle','ws_vacation_settings_save','ws_vacation_checklist_create','ws_event_save','ws_event_delete','_text','_optional_date','_learning_fields','ws_learning_settings_save','ws_learning_self_add','_owner','_parent_member','_family_manager','_prune_parent_access','_child_member','_visible_state','_cockpit_settings','ws_cockpit_settings_save',
        'ws_household_settings_save','_household_next_assignees','_next_task_due','_done_members','_done_for','_all_done','ws_task_toggle','ws_parent_access_save','ws_task_save','ws_task_delete','ws_child_assign','ws_member_save','ws_backup_export','ws_calendar_select',
        'ws_tablet_settings_save','ws_pro_license_clear','ws_push_settings_save'}
 nodes=[]
@@ -627,7 +627,7 @@ class Test(unittest.IsolatedAsyncioTestCase):
         await self.grant()
         self.assertIsNone((await act(self.conny,action='settings',enabled=True)).error)
         presets=(await self.call('ws_task_template_state',self.conny)).result['templates']
-        self.assertEqual(len(presets),4)
+        self.assertEqual(len(presets),5)
         self.assertTrue(all(t['builtin'] for t in presets))
         self.assertEqual((await act(self.conny,action='delete',template_id=presets[0]['id'],revision=1)).error,'invalid_data')
         row={'title':'Test','description':'Details','offset':2,'repeat':'weekly','priority':'high','points':5}
@@ -677,6 +677,176 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.state['tasks']),3)
         await act(action='settings',enabled=False)
         self.assertEqual((await act(**base,items=items)).error,'unauthorized')
+    async def test_chat_immediate_push_and_badge_privacy(self):
+        await self.grant()
+        for m in self.state['members']:m['name']=m['id']
+        await self.call('ws_chat_settings_save',self.conny,enabled=True,child_ids=['c'])
+        self.state['push_settings']={'enabled':True,'devices':{'c':'phone_c'}}
+        self.state['notification_center']={'categories':{'c':{'chat':True}}}
+        sent=[];jobs=[];started=asyncio.Event();release=asyncio.Event()
+        async def send(h,target,title,message):
+            sent.append((target,title,message));started.set()
+            if len(sent)==1:await release.wait()
+        scope.update(_send_to_mobile=send,_mobile_services=lambda h:['phone_c'],_reminder_local_now=lambda h:datetime(2026,12,27,12))
+        self.hass.async_create_task=lambda coro:jobs.append(asyncio.create_task(coro))
+        first=await self.call('ws_chat_send',self.conny,member_id='p',recipient_ids=['c'],body='Geheim',client_id='one')
+        self.assertIsNone(first.error);self.assertEqual(len(jobs),1)
+        await asyncio.wait_for(started.wait(),1)
+        tid=first.result['thread_id']
+        second=await self.call('ws_chat_send',self.conny,member_id='p',thread_id=tid,body='Noch geheim',client_id='two')
+        self.assertEqual(len(jobs),2)
+        await asyncio.sleep(0);release.set();await asyncio.gather(*jobs)
+        self.assertEqual(len(sent),2);self.assertTrue(all('geheim' not in x[2].lower() for x in sent))
+        await scope['_send_chat_notifications'](self.hass);self.assertEqual(len(sent),2)
+        badge=await self.call('ws_chat_badge',self.child)
+        self.assertEqual(badge.result['unread'],2);self.assertNotIn('Geheim',str(badge.result));self.assertEqual(badge.result['member_id'],'c')
+        self.assertEqual((await self.call('ws_chat_badge',self.conny)).result['unread'],0)
+        self.assertEqual((await self.call('ws_chat_badge',self.tablet)).error,'unauthorized')
+        self.state['notification_center'].update(quiet_enabled=True,quiet_start=11,quiet_end=13)
+        self.assertTrue((await self.call('ws_chat_badge',self.child)).result['quiet'])
+        await self.call('ws_chat_send',self.conny,member_id='p',thread_id=tid,body='Ruhezeit',client_id='three')
+        await asyncio.gather(*jobs);self.assertEqual(len(sent),2)
+        self.state['notification_center']['quiet_enabled']=False
+        await scope['_send_chat_notifications'](self.hass);self.assertEqual(len(sent),3)
+
+    async def test_family_goals_progress_permissions_and_snapshot(self):
+        await self.grant()
+        async def act(user=self.conny,**p):return await self.call('ws_family_goal_action',user,**p)
+        self.assertEqual((await act(self.child,action='settings',enabled=True)).error,'unauthorized')
+        await act(action='settings',enabled=True)
+        today=scope['dt_util'].now().date().isoformat()
+        d=dict(action='save',client_id='goal',title='Gemeinsam',reward='Spieleabend',metric='both',target=2,start=today,end=today)
+        for bad in ({'target':0},{'metric':'bad'},{'start':'2020-01-01'},{'end':'2000-01-01'}):
+            self.assertEqual((await act(**{**d,**bad})).error,'invalid_data')
+        created=await act(**d);self.assertIsNone(created.error);g=created.result['goals'][0];gid=g['id']
+        self.assertEqual(len((await act(**d)).result['goals']),1)
+        self.assertEqual((await act(action='claim',goal_id=gid,revision=1)).error,'invalid_data')
+        self.state['task_completions']=[{'task_id':'t','member_id':'c','date':today}]*2
+        self.state['routine_checks']=[{'routine_id':'r','step_id':'s','member_id':'p','date':today}]*2
+        child=await self.call('ws_family_goals_state',self.child)
+        self.assertEqual(child.result['goals'][0]['count'],2)
+        self.assertNotIn('client_id',child.result['goals'][0]);self.assertFalse(child.result['goals'][0]['can_claim'])
+        self.assertEqual((await act(self.child,action='claim',goal_id=gid,revision=1)).error,'unauthorized')
+        self.assertTrue((await self.call('ws_family_goals_state',self.conny)).result['goals'][0]['can_claim'])
+        done=await act(action='claim',goal_id=gid,revision=1);self.assertIsNone(done.error)
+        self.assertEqual(done.result['goals'][0]['count'],2)
+        self.state['task_completions']=[];self.state['routine_checks']=[]
+        self.assertEqual((await self.call('ws_family_goals_state',self.child)).result['goals'][0]['count'],2)
+        self.assertEqual((await act(action='claim',goal_id=gid,revision=2)).error,'invalid_data')
+        self.assertNotIn('family_goals',scope['_visible_state'](self.hub,Connection(self.admin)))
+        await act(action='archive',goal_id=gid,revision=2,enabled=False)
+        self.assertEqual((await self.call('ws_family_goals_state',self.child)).result['goals'],[])
+        await act(action='settings',enabled=False)
+        self.assertEqual(len(self.state['family_goals']),1)
+        self.assertEqual((await self.call('ws_family_goals_state',self.child)).error,'unauthorized')
+
+    async def test_gift_private_plans_and_archive(self):
+        for m in self.state["members"]:m.update(name=m["id"],color="#123456")
+        await self.grant()
+        async def act(user=self.admin,**kw):
+            return await self.call('ws_gift_action',user,**kw)
+        for u in (self.child,self.tablet,self.other,self.system,self.inactive):
+            self.assertEqual((await self.call('ws_gift_state',u)).error,'unauthorized')
+            self.assertEqual((await act(u,action='settings',enabled=True)).error,'unauthorized')
+        self.assertIsNone((await act(action='settings',enabled=True)).error)
+        data=dict(action='save',client_id='plan',recipient_id='p',due='2027-01-30',occasion='Geburtstag',budget=4000,
+                  items=[{'title':'Überraschung','cents':1250,'status':'bought','note':'Versteck'},{'title':'Idee','cents':None,'status':'idea'}])
+        res=await act(**data)
+        self.assertIsNone(res.error);plan=res.result['plans'][0];pid=plan['id']
+        self.assertNotIn('owner_uid',plan);self.assertNotIn('client_id',plan)
+        self.assertEqual(len((await act(**data)).result['plans']),1)
+        self.assertEqual((await self.call('ws_gift_state',self.conny)).result['plans'],[])
+        # Even another manager who knows the ID cannot read or change the plan.
+        for action in ('archive','delete'):
+            self.assertEqual((await act(self.conny,action=action,plan_id=pid,revision=1)).error,'invalid_data')
+        self.assertEqual((await act(self.conny,**{**data,'plan_id':pid,'revision':1})).error,'invalid_data')
+        own=await act(self.conny,**{**data,'occasion':'Eigen','items':[]})
+        self.assertEqual(len(own.result['plans']),1);self.assertNotEqual(own.result['plans'][0]['id'],pid)
+        for u in (self.admin,self.conny,self.child,self.tablet):
+            state=scope['_visible_state'](self.hub,Connection(u))
+            self.assertNotIn('gift_plans',state)
+            self.assertNotIn('Überraschung',str(state))
+        edited=await act(**{**data,'plan_id':pid,'revision':1,'client_id':'edit','budget':5000})
+        self.assertEqual(edited.result['plans'][0]['revision'],2)
+        self.assertEqual((await act(**{**data,'plan_id':pid,'revision':1,'client_id':'stale'})).error,'invalid_data')
+        archived=await act(action='archive',plan_id=pid,revision=2,enabled=False)
+        self.assertTrue(archived.result['plans'][0]['archived'])
+        await act(action='settings',enabled=False)
+        self.assertEqual((await self.call('ws_gift_state',self.admin)).result['plans'],[])
+        self.assertEqual(len(self.state['gift_plans']),2)
+        await act(action='settings',enabled=True)
+        self.assertEqual(len((await self.call('ws_gift_state',self.admin)).result['plans']),1)
+        self.assertIsNone((await act(action='delete',plan_id=pid,revision=3)).error)
+        self.assertEqual(len(self.state['gift_plans']),1)
+
+    async def test_gift_validation_atomic_and_revoke(self):
+        await self.grant()
+        await self.call('ws_gift_action',self.admin,action='settings',enabled=True)
+        data=dict(action='save',client_id='new',recipient_id='c',occasion='Weihnachten',due='2027-12-24',budget=0,items=[])
+        for bad in ({'budget':True},{'budget':-1},{'budget':1.5},{'due':'2027-02-29'},{'due':''},{'recipient_id':'missing'},
+                    {'items':[{'title':'A','cents':-1}]},{'items':[{'title':'A','status':'unknown'}]},{'items':[{'title':'A','note':'x'*301}]},
+                    {'items':[{'title':'A'}]*41}):
+            self.assertEqual((await self.call('ws_gift_action',self.conny,**{**data,**bad})).error,'invalid_data')
+            self.assertEqual(self.state['gift_plans'],[])
+        self.assertIsNone((await self.call('ws_gift_action',self.conny,**data)).error)
+        await self.grant(enabled=False)
+        self.assertEqual((await self.call('ws_gift_state',self.conny)).error,'unauthorized')
+        self.assertEqual(len(self.state['gift_plans']),1)
+
+    async def test_checklist_progress_and_repeat(self):
+        data=dict(task_id='',title='Schultasche',description='',due='2026-12-27',priority='normal',
+                  assignees=['p','c'],repeat='daily',points=4,icon='✅',checklist=['Hefte','Jause'])
+        self.assertIsNone((await self.call('ws_task_save',self.admin,**data)).error)
+        task=self.state['tasks'][0];tid=task['id']
+        async def step(user,mid,index,checked=True,**kw):
+            return await self.call('ws_task_checklist_set',user,task_id=kw.get('task_id',tid),member_id=mid,index=index,
+                                   checked=checked,step=kw.get('step',data['checklist'][index]))
+        async def toggle(user,mid):
+            return await self.call('ws_task_toggle',user,task_id=tid,member_id=mid)
+        self.assertEqual((await toggle(self.child,'c')).error,'invalid_data')
+        self.assertEqual((await step(self.child,'p',0)).error,'unauthorized')
+        self.assertEqual((await step(self.other,'c',0)).error,'unauthorized')
+        self.assertEqual((await step(self.admin,'c',0,step='Alt')).error,'invalid_data')
+        await step(self.admin,'p',0);await step(self.child,'c',1);await step(self.child,'c',1)
+        self.assertEqual(task['checklist_progress'],{'p':[0],'c':[1]})
+        await step(self.child,'c',1,False);await step(self.child,'c',1)
+        mine=scope['_visible_state'](self.hub,Connection(self.child))['tasks'][0]
+        self.assertEqual(mine['checklist_progress'],{'c':[1]})
+        self.assertEqual((await toggle(self.child,'c')).error,'invalid_data')
+        self.assertEqual((await self.call('ws_task_save',self.admin,**{**data,'task_id':tid,'checklist':['Neu']})).error,'invalid_data')
+        await step(self.child,'c',0)
+        self.assertIsNone((await toggle(self.child,'c')).error)
+        self.assertEqual(len(self.state['point_entries']),1)
+        self.assertEqual((await step(self.child,'c',0,False)).error,'invalid_data')
+        self.assertEqual(len(self.state['tasks']),1)
+        await step(self.admin,'p',1)
+        self.assertIsNone((await toggle(self.admin,'p')).error)
+        self.assertEqual(len(self.state['tasks']),2)
+        successor=self.state['tasks'][1]
+        self.assertEqual(successor['checklist'],data['checklist'])
+        self.assertEqual(successor['checklist_progress'],{})
+        self.assertEqual(successor['due'],'2026-12-28')
+        await step(self.child,'c',0,task_id=successor['id'])
+        self.assertEqual((await toggle(self.child,'c')).error,'invalid_data')
+        self.assertEqual(len(self.state['tasks']),2)
+
+    async def test_checklist_template_and_legacy_tasks(self):
+        legacy={'id':'legacy','title':'Alt','done':True,'assignees':['c']}
+        self.state['tasks'].append(legacy.copy())
+        async def act(**kw):return await self.call('ws_task_template_action',self.admin,**kw)
+        await act(action='settings',enabled=True)
+        invalid=await act(action='save',client_id='bad',name='Bad',rows=[{'title':'A','checklist':[''] }])
+        self.assertEqual(invalid.error,'invalid_data')
+        saved=await act(action='save',client_id='new',name='Paket',rows=[{'title':'A','repeat':'weekly','checklist':['Eins','Zwei']}])
+        tid=saved.result['template_id']
+        result=await act(action='apply',template_id=tid,revision=1,client_id='run',items=[{'index':0,'due':'2026-12-28','assignees':['c']}])
+        self.assertIsNone(result.error)
+        self.assertEqual(self.state['tasks'][0],legacy)
+        self.assertEqual(self.state['tasks'][1]['checklist'],['Eins','Zwei'])
+        self.assertEqual(self.state['tasks'][1]['checklist_progress'],{})
+        await act(action='delete',template_id=tid,revision=1)
+        self.assertEqual(len(self.state['tasks']),2)
+
     async def test_weekly_review_comparison_and_timezone(self):
         now=datetime(2026,12,30,12,tzinfo=ZoneInfo('Europe/Vienna'))
         self.state['members'][0].update(name='Parent')
